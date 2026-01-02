@@ -4,7 +4,7 @@
 export const ASSETS = {
   ENVIRONMENT: {
     BG_MAIN: 'https://raw.githubusercontent.com/10101995/Stranger-land/refs/heads/main/bg-dark-attack-strange-world.png',
-    BG_ENEMY_HUGE: 'https://raw.githubusercontent.com/10101995/Stranger-land/refs/heads/main/Big-Enemy.png',
+    BG_ENEMY_HUGE: 'https://raw.githubusercontent.com/10101995/Stranger-land/refs/heads/main/big-Enemy.png',
     BG_LEVEL_1: 'https://picsum.photos/1280/720?grayscale&blur=2',
     BG_LEVEL_2: 'https://picsum.photos/1280/720?blur=4&grayscale', 
     BG_LEVEL_3: 'https://raw.githubusercontent.com/10101995/Stranger-land/refs/heads/main/Big-env2.png', 

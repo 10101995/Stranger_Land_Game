@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import PhaserGame from './components/PhaserGame';
 import { ASSETS } from './game/constants/assets';
@@ -272,6 +273,23 @@ const App: React.FC = () => {
           99% { text-shadow: 0.05em 0.035em 0 #00fffc, 0.03em 0 0 #fc00ff, 0 -0.04em 0 #fffc00; }
           100% { text-shadow: -0.05em 0 0 #00fffc, -0.025em -0.04em 0 #fc00ff, -0.04em -0.025em 0 #fffc00; }
         }
+
+        /* Animation Fade Glitch pour l'arrière-plan */
+        .bg-glitch-fade {
+          animation: bg-glitch-entry 2.5s ease-out forwards;
+        }
+
+        @keyframes bg-glitch-entry {
+          0% { opacity: 0; transform: scale(1.1) skewX(10deg); filter: brightness(3) hue-rotate(180deg); }
+          5% { opacity: 0.1; transform: scale(1.05) skewX(-10deg); filter: brightness(1.5) hue-rotate(0deg); }
+          10% { opacity: 0; }
+          15% { opacity: 0.3; transform: scale(1.1) skewX(5deg); filter: contrast(150%); }
+          20% { opacity: 0.2; transform: scale(1.05) skewX(0deg); }
+          25% { opacity: 0.5; filter: brightness(2); }
+          30% { opacity: 0.3; }
+          40% { opacity: 0.6; filter: brightness(1); }
+          100% { opacity: 0.6; transform: scale(1.05); }
+        }
       `}</style>
 
       {/* BOUTON MUTE GLOBAL (Toujours visible) */}
@@ -297,13 +315,13 @@ const App: React.FC = () => {
         }}
       >
         
-        {/* Background Image Layer */}
+        {/* Background Image Layer avec effet Fade Glitch */}
         {!gameStarted && (
           <div className="absolute inset-0 z-0">
             <img 
               src={ASSETS.ENVIRONMENT.BG_ENEMY_HUGE} 
               alt="Background" 
-              className="w-full h-full object-cover opacity-60 scale-105" 
+              className="w-full h-full object-cover bg-glitch-fade scale-105" 
             />
             <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/10 to-black/90"></div>
           </div>

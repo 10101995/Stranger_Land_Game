@@ -1,3 +1,4 @@
+
 import { Phaser } from '../../types';
 import { ASSETS } from '../constants/assets';
 import { DesignSystem } from '../utils/DesignSystem';
@@ -270,16 +271,30 @@ export default class PlayScene extends Phaser.Scene {
 
   private createBackgrounds(width: number, height: number) {
       this.add.rectangle(0, 0, width, height, 0x050505).setScrollFactor(0).setDepth(-10);
-      if (this.currentLevel >= 3) {
-          this.bgLayerFar = this.add.image(width / 2, height / 2, 'bg_enemy_huge')
-              .setScrollFactor(0.05).setScale(0.8).setAlpha(0.3).setDepth(-5).setPipeline('Light2D');
-          this.tweens.add({ targets: this.bgLayerFar, scale: 0.85, alpha: 0.4, duration: 4000, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-      } else {
-          this.dustParticles = this.add.particles(0, 0, 'particle', {
-              x: { min: 0, max: width }, y: { min: 0, max: height }, quantity: 1, frequency: 100, lifespan: 10000, scale: { min: 0.5, max: 1.5 }, alpha: { min: 0.1, max: 0.3 }, tint: (this.currentLevel === 2) ? 0x00ffff : 0xffaa00, speedX: { min: -10, max: 10 }, speedY: { min: -10, max: 10 }, blendMode: 'ADD'
-          });
-          this.dustParticles.setScrollFactor(0.2).setDepth(-5);
-      }
+      
+      // Ajustement : "Big Enemy" plus petit et plus sombre pour plus de profondeur
+      this.bgLayerFar = this.add.image(width / 2, height / 2, 'bg_enemy_huge')
+          .setScrollFactor(0.02)
+          .setScale(0.5) // Plus petit (était ~0.8)
+          .setAlpha(0.12) // Plus sombre (était ~0.4)
+          .setDepth(-5)
+          .setTint(0x222222); // Teinte beaucoup plus sombre
+
+      this.tweens.add({ 
+          targets: this.bgLayerFar, 
+          scale: 0.52, 
+          alpha: 0.15, 
+          duration: 6000, 
+          yoyo: true, 
+          repeat: -1, 
+          ease: 'Sine.easeInOut' 
+      });
+
+      this.dustParticles = this.add.particles(0, 0, 'particle', {
+          x: { min: 0, max: width }, y: { min: 0, max: height }, quantity: 1, frequency: 100, lifespan: 10000, scale: { min: 0.5, max: 1.5 }, alpha: { min: 0.1, max: 0.3 }, tint: (this.currentLevel === 2) ? 0x00ffff : 0xffaa00, speedX: { min: -10, max: 10 }, speedY: { min: -10, max: 10 }, blendMode: 'ADD'
+      });
+      this.dustParticles.setScrollFactor(0.2).setDepth(-5);
+
       const gridG = this.make.graphics({ x: 0, y: 0, add: false });
       gridG.lineStyle(2, 0x222222);
       for(let i=0; i<width*2; i+=100) { gridG.moveTo(i, 0); gridG.lineTo(i, height); }
