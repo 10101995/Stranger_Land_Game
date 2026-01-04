@@ -1,3 +1,4 @@
+
 import { Phaser } from '../../types';
 
 export default class PlayerModule {
@@ -15,6 +16,8 @@ export default class PlayerModule {
     private speed: number = 260;
     private idleTween: any = null;
     private particleManager: any;
+    
+    // Désactivation des variables de direction tactile
     private touchDirection: 'left' | 'right' | 'none' = 'none';
     private touchJump: boolean = false;
     private touchDown: boolean = false;
@@ -25,28 +28,24 @@ export default class PlayerModule {
     }
 
     public create() {
-        // PLAYER SPRITE
         this.sprite = this.scene.physics.add.sprite(100, 300, 'player');
         this.sprite.setOrigin(0.5, 1).setScale(this.baseScale).setCollideWorldBounds(true).setDragX(1200).setDepth(10);
         
-        // LIGHT (Pour éclairer les murs via Light2D)
-        this.light = this.scene.lights.addLight(100, 300, 300, 0x00ffff, 2.0); // Intensité réduite pour moins saturer
+        this.light = this.scene.lights.addLight(100, 300, 300, 0x00ffff, 2.0); 
 
-        // HALO VISUEL
-        // Utilisation de BlendModes.ADD pour l'effet lumineux, mais avec la nouvelle texture douce
         this.halo = this.scene.add.image(100, 300, 'soft_glow');
         this.halo.setBlendMode(Phaser.BlendModes.ADD);
-        this.halo.setAlpha(0.3); // Opacité faible pour éviter le "washout" blanc
-        this.halo.setScale(0.8); // Taille plus contenue
+        this.halo.setAlpha(0.3); 
+        this.halo.setScale(0.8); 
         this.halo.setDepth(9); 
-        this.halo.setTint(0x00ffff); // Cyan halo
+        this.halo.setTint(0x00ffff); 
 
         this.particleManager = this.scene.add.particles(0, 0, 'particle', {
             speed: { min: 50, max: 150 }, angle: { min: 45, max: 135 }, scale: { start: 1, end: 0 }, lifespan: 300, gravityY: 100, quantity: 2, blendMode: 'NORMAL', follow: this.sprite, followOffset: { x: 0, y: -5 }, emitting: false 
         });
         
         this.cursors = this.scene.input.keyboard.createCursorKeys();
-        this.setupTouchInputs();
+        // setupTouchInputs() a été supprimé ici pour désactiver toute interaction pointeur/toucher
         this.initIdleAnimation();
     }
 
@@ -65,7 +64,6 @@ export default class PlayerModule {
         if (this.halo) {
             this.halo.x = this.sprite.x;
             this.halo.y = cy;
-            // Pulsation légère et organique
             const breath = Math.sin(this.scene.time.now * 0.003);
             this.halo.setScale(0.8 + breath * 0.05);
             this.halo.setAlpha(0.3 + breath * 0.05);
@@ -151,28 +149,6 @@ export default class PlayerModule {
 
     private initIdleAnimation() {
         this.idleTween = this.scene.tweens.add({ targets: this.sprite, scaleY: this.baseScale * 1.05, scaleX: this.baseScale * 0.96, yoyo: true, repeat: -1, duration: 800, ease: 'Sine.easeInOut', paused: true });
-    }
-
-    private setupTouchInputs() {
-        this.scene.input.addPointer(2);
-        this.scene.input.on('pointerdown', (p: any) => { if (p.isMouse) return; this.updateTouchData(p, true); });
-        this.scene.input.on('pointerup', (p: any) => { if (p.isMouse) return; this.resetTouchInput(); });
-        this.scene.input.on('pointermove', (p: any) => { if (p.isMouse) return; this.updateTouchData(p, false); });
-    }
-
-    private resetTouchInput() {
-        this.touchDirection = 'none'; 
-        this.touchJump = false; 
-        this.touchDown = false; 
-    }
-
-    private updateTouchData(p: any, isNew: boolean) {
-        if (p.isMouse) return;
-        const { width, height } = this.scene.scale;
-        this.touchJump = p.y < height * 0.4;
-        this.touchDown = (p.y > height * 0.7 && p.x > width * 0.4 && p.x < width * 0.6);
-        if (!this.touchDown) this.touchDirection = p.x < width / 2 ? 'left' : 'right';
-        else this.touchDirection = 'none';
     }
 
     public triggerDisintegration(tx: number, ty: number, onComplete?: () => void) {

@@ -1,3 +1,4 @@
+
 import { Phaser } from '../../types';
 import { ASSETS } from '../constants/assets';
 import { DesignSystem } from '../utils/DesignSystem';
@@ -6,7 +7,6 @@ export default class PauseScene extends Phaser.Scene {
   private muteButtonText: any;
   private controlsContainer: any;
   
-  // Navigation Clavier
   private menuButtons: any[] = [];
   private selectedButtonIndex: number = 0;
   private cursors: any;
@@ -17,8 +17,8 @@ export default class PauseScene extends Phaser.Scene {
   }
 
   preload() {
-    this.load.audio('click', ASSETS.AUDIO.CLICK);
-    this.load.audio('pause', ASSETS.AUDIO.PAUSE);
+    // Les sons sont déjà chargés par PlayScene lors du lancement du jeu
+    // On ne fait rien ici pour éviter de bloquer le thread principal
   }
 
   private playSoundSafe(key: string, config?: any) {
@@ -30,20 +30,17 @@ export default class PauseScene extends Phaser.Scene {
   create() {
     const { width, height } = this.scale;
     
-    // RÉACTIVER LA SOURIS PENDANT LA PAUSE
-    this.input.setDefaultCursor('default');
+    // SÉCURITÉ : On s'assure que le curseur est invisible
+    this.input.setDefaultCursor('none');
 
     this.menuButtons = [];
     this.selectedButtonIndex = 0;
 
-    // Fond
     this.add.rectangle(width / 2, height / 2, width, height, DesignSystem.COLORS.HEX.BLACK, 0.85);
     
-    // Titre
     const title = this.add.text(width / 2, height * 0.15, 'PAUSE', DesignSystem.getTitleStyle(DesignSystem.COLORS.PRIMARY)).setOrigin(0.5);
-    title.resetPipeline(); // Sécurité éclairage
+    title.resetPipeline(); 
 
-    // Menu
     const startY = height * 0.4;
     const gap = 70;
 
@@ -62,16 +59,13 @@ export default class PauseScene extends Phaser.Scene {
 
     this.createControlsPanel(width, height);
     
-    // Setup Navigation Clavier
     this.cursors = this.input.keyboard.createCursorKeys();
     this.enterKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ENTER);
     
-    // Initial Highlight
     this.highlightSelectedButton();
   }
   
   update() {
-      // Navigation
       if (Phaser.Input.Keyboard.JustDown(this.cursors.up)) {
           this.changeSelection(-1);
       } else if (Phaser.Input.Keyboard.JustDown(this.cursors.down)) {
@@ -80,9 +74,7 @@ export default class PauseScene extends Phaser.Scene {
           this.triggerSelection();
       }
       
-      // Echap pour reprendre (logique gérée par PlayScene pour l'ouverture, mais ici pour fermeture rapide)
       if (Phaser.Input.Keyboard.JustDown(this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC))) {
-          // Si le panneau de contrôle est ouvert, le fermer
           if (this.controlsContainer && this.controlsContainer.visible) {
               this.toggleControls();
           } else {
@@ -114,40 +106,23 @@ export default class PauseScene extends Phaser.Scene {
   
   private triggerSelection() {
       const btn = this.menuButtons[this.selectedButtonIndex];
-      if (btn) {
-          btn.emit('pointerdown');
+      if (btn && btn.getData('callback')) {
+          btn.getData('callback')();
       }
   }
 
   private createMenuButton(x: number, y: number, text: string, callback: () => void) {
     const btn = this.add.text(x, y, text, DesignSystem.getButtonStyle(DesignSystem.COLORS.WHITE))
-        .setOrigin(0.5)
-        .setInteractive({ useHandCursor: true });
+        .setOrigin(0.5);
 
-    // FIX GHOST TEXT : Empêche ce texte d'interagir avec Light2D de la PlayScene
     btn.resetPipeline();
-
-    btn.on('pointerover', () => {
-        // Synchroniser la sélection clavier avec la souris
-        const idx = this.menuButtons.indexOf(btn);
-        if (idx !== -1) {
-            this.selectedButtonIndex = idx;
-            this.highlightSelectedButton();
-        }
-    });
-    
-    btn.on('pointerdown', () => {
-        this.playSoundSafe('click');
-        callback();
-    });
-
+    btn.setData('callback', callback);
     return btn;
   }
 
   resumeGame() {
     this.playSoundSafe('pause');
     const playScene = this.scene.get('PlayScene');
-    // MASQUER LA SOURIS AU RETOUR EN JEU
     if (playScene) {
         // @ts-ignore
         if (playScene.cameras.main.postFX) playScene.cameras.main.postFX.clear();
@@ -172,7 +147,7 @@ export default class PauseScene extends Phaser.Scene {
       this.controlsContainer.add(panelBg);
 
       this.addControlText(0, -150, 'MISSION CONFIG', DesignSystem.TEXT_STYLES.CONTROL_TITLE, true);
-      this.addControlText(0, 150, '[CLICK TO CLOSE OR ESC]', DesignSystem.TEXT_STYLES.CONTROL_TEXT);
+      this.addControlText(0, 150, '[ESC TO CLOSE]', DesignSystem.TEXT_STYLES.CONTROL_TEXT);
 
       const keyX = -180;
       this.addControlText(keyX, -100, 'KEYBOARD', { ...DesignSystem.TEXT_STYLES.CONTROL_TITLE, color: DesignSystem.COLORS.WHITE, fontSize: '18px' });
@@ -191,13 +166,11 @@ export default class PauseScene extends Phaser.Scene {
       const graphics = this.add.graphics();
       this.controlsContainer.add(graphics);
       this.drawControllerSchematic(graphics, padX - 80, -40);
-
-      panelBg.setInteractive({ useHandCursor: true }).on('pointerdown', () => this.toggleControls());
   }
 
   addControlText(x: number, y: number, text: string, style: any, isTitle: boolean = false) {
       const t = this.add.text(x, y, text, style).setOrigin(0.5);
-      t.resetPipeline(); // Fix ghost text
+      t.resetPipeline(); 
       this.controlsContainer.add(t);
   }
 
@@ -208,7 +181,7 @@ export default class PauseScene extends Phaser.Scene {
       if (type === 'SHIFT') { text = '[ SHIFT ]'; w = 100; }
       const bg = this.add.rectangle(x, y, w, 30, 0x333333).setStrokeStyle(1, 0x666666);
       const t = this.add.text(x, y, text, DesignSystem.TEXT_STYLES.CONTROL_KEY_TEXT).setOrigin(0.5);
-      t.resetPipeline(); // Fix ghost text
+      t.resetPipeline(); 
       this.controlsContainer.add([bg, t]);
   }
 

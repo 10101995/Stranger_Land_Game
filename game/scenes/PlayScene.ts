@@ -109,8 +109,10 @@ export default class PlayScene extends Phaser.Scene {
   }
 
   preload() {
-    this.load.image('bg_enemy_huge', ASSETS.ENVIRONMENT.BG_ENEMY_HUGE);
+    // PRELOAD ALLÉGÉ : Seul ce qui est dynamique est chargé ici
+    // Tout le reste est déjà en cache mémoire via PreloadScene
     
+    // Génération dynamique de la texture du sol si nécessaire
     if (!this.textures.exists(this.currentGroundKey)) {
         const w = 200, h = 32;
         const g = this.make.graphics({ x: 0, y: 0, add: false });
@@ -134,42 +136,28 @@ export default class PlayScene extends Phaser.Scene {
         g.generateTexture(this.currentGroundKey, w, h); g.destroy();
     }
 
-    this.load.image('player', ASSETS.GAMEPLAY.PLAYER);
-    this.load.image('drone', ASSETS.GAMEPLAY.DRONE); 
-    ['health_100', 'health_80', 'health_60', 'health_40', 'health_20', 'health_0'].forEach(k => {
-        // @ts-ignore
-        this.load.image(k, ASSETS.UI[k.toUpperCase()]);
-    });
-    this.load.audio('jump', ASSETS.AUDIO.JUMP);
-    this.load.audio('laser', ASSETS.AUDIO.LASER);
-    this.load.audio('alert', ASSETS.AUDIO.ALERT);
-    this.load.audio('death', ASSETS.AUDIO.DEATH);
-    this.load.audio('click', ASSETS.AUDIO.CLICK);
-    this.load.audio('pause', ASSETS.AUDIO.PAUSE);
-    this.load.audio('gameover', ASSETS.AUDIO.GAME_OVER);
-    this.load.audio('vortex_suck', ASSETS.AUDIO.VORTEX_SUCK); 
-    this.load.audio('warp_sound', ASSETS.AUDIO.WARP); 
-    this.load.audio('emp_blast', ASSETS.AUDIO.EMP_BLAST); 
-    this.load.audio('emp_ready', ASSETS.AUDIO.EMP_READY);
-    this.load.audio('short_circuit', ASSETS.AUDIO.SHORT_CIRCUIT);
-    this.load.audio('drone_patrol', ASSETS.AUDIO.DRONE_PATROL);
-    this.load.audio('drone_detect', ASSETS.AUDIO.DRONE_DETECT);
-    this.load.audio('drone_attack', ASSETS.AUDIO.DRONE_ATTACK);
-    this.load.audio('music_vortex', ASSETS.AUDIO.MUSIC_VORTEX);
-    this.load.audio('button_ok', ASSETS.AUDIO.BUTTON_OK);
-    this.load.audio('vortex_open', ASSETS.AUDIO.VORTEX_OPEN);
-    this.load.audio('gamepad_connect', ASSETS.AUDIO.GAMEPAD_CONNECT);
-
-    const graphics = this.make.graphics({ x: 0, y: 0, add: false });
-    graphics.clear(); graphics.fillStyle(0xffffff); graphics.fillRect(0, 0, 32, 10);
-    if (!this.textures.exists('mechanism_btn')) graphics.generateTexture('mechanism_btn', 32, 10);
+    // Fallback textures (Vérification globale)
+    if (!this.textures.exists('mechanism_btn')) {
+        const graphics = this.make.graphics({ x: 0, y: 0, add: false });
+        graphics.clear(); graphics.fillStyle(0xffffff); graphics.fillRect(0, 0, 32, 10);
+        graphics.generateTexture('mechanism_btn', 32, 10);
+        graphics.destroy();
+    }
     
-    graphics.clear(); graphics.fillStyle(0xffffff); graphics.fillCircle(32, 32, 30);
-    graphics.lineStyle(4, 0x000000); graphics.strokeCircle(32, 32, 30);
-    if (!this.textures.exists('vortex_tex')) graphics.generateTexture('vortex_tex', 64, 64);
+    if (!this.textures.exists('vortex_tex')) {
+        const graphics = this.make.graphics({ x: 0, y: 0, add: false });
+        graphics.clear(); graphics.fillStyle(0xffffff); graphics.fillCircle(32, 32, 30);
+        graphics.lineStyle(4, 0x000000); graphics.strokeCircle(32, 32, 30);
+        graphics.generateTexture('vortex_tex', 64, 64);
+        graphics.destroy();
+    }
     
-    graphics.clear(); graphics.fillStyle(0xffffff); graphics.fillRect(0, 0, 4, 4);
-    if (!this.textures.exists('particle')) graphics.generateTexture('particle', 4, 4);
+    if (!this.textures.exists('particle')) {
+        const graphics = this.make.graphics({ x: 0, y: 0, add: false });
+        graphics.clear(); graphics.fillStyle(0xffffff); graphics.fillRect(0, 0, 4, 4);
+        graphics.generateTexture('particle', 4, 4);
+        graphics.destroy();
+    }
     
     if (!this.textures.exists('soft_glow')) {
         const size = 256; 
@@ -254,12 +242,11 @@ export default class PlayScene extends Phaser.Scene {
          if (this.mechanismModule.isVortexOpen()) { this.mechanismModule.stopTimer(); this.handleVictory(); }
     }, undefined, this);
 
-    this.cameras.main.fadeIn(500, 0, 0, 0);
+    this.cameras.main.fadeIn(400, 0, 0, 0);
     this.escKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC);
     this.cursors = this.input.keyboard.createCursorKeys();
     this.enterKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ENTER);
 
-    // Gamepad Connection Event
     this.input.gamepad.once('down', () => {
         this.playSoundSafe('gamepad_connect', { volume: 0.5 });
     });
@@ -272,35 +259,34 @@ export default class PlayScene extends Phaser.Scene {
   private createBackgrounds(width: number, height: number) {
       this.add.rectangle(0, 0, width, height, 0x050505).setScrollFactor(0).setDepth(-10);
       
-      // Ajustement : "Big Enemy" plus petit et plus sombre pour plus de profondeur
       this.bgLayerFar = this.add.image(width / 2, height / 2, 'bg_enemy_huge')
-          .setScrollFactor(0.02)
-          .setScale(0.5) // Plus petit (était ~0.8)
-          .setAlpha(0.12) // Plus sombre (était ~0.4)
-          .setDepth(-5)
-          .setTint(0x222222); // Teinte beaucoup plus sombre
+          .setScrollFactor(0.01) 
+          .setScale(0.48) 
+          .setAlpha(0.06) 
+          .setDepth(-5);
 
       this.tweens.add({ 
           targets: this.bgLayerFar, 
-          scale: 0.52, 
-          alpha: 0.15, 
-          duration: 6000, 
+          scale: 0.50, 
+          alpha: 0.08, 
+          duration: 8000, 
           yoyo: true, 
           repeat: -1, 
           ease: 'Sine.easeInOut' 
       });
 
       this.dustParticles = this.add.particles(0, 0, 'particle', {
-          x: { min: 0, max: width }, y: { min: 0, max: height }, quantity: 1, frequency: 100, lifespan: 10000, scale: { min: 0.5, max: 1.5 }, alpha: { min: 0.1, max: 0.3 }, tint: (this.currentLevel === 2) ? 0x00ffff : 0xffaa00, speedX: { min: -10, max: 10 }, speedY: { min: -10, max: 10 }, blendMode: 'ADD'
+          x: { min: 0, max: width }, y: { min: 0, max: height }, quantity: 1, frequency: 150, lifespan: 10000, scale: { min: 0.5, max: 1.5 }, alpha: { min: 0.05, max: 0.15 }, tint: (this.currentLevel === 2) ? 0x00ffff : 0xffaa00, speedX: { min: -5, max: 5 }, speedY: { min: -5, max: 5 }
       });
-      this.dustParticles.setScrollFactor(0.2).setDepth(-5);
+      this.dustParticles.setScrollFactor(0.1).setDepth(-5);
 
       const gridG = this.make.graphics({ x: 0, y: 0, add: false });
-      gridG.lineStyle(2, 0x222222);
-      for(let i=0; i<width*2; i+=100) { gridG.moveTo(i, 0); gridG.lineTo(i, height); }
-      for(let j=0; j<height; j+=100) { gridG.moveTo(0, j); gridG.lineTo(width*2, j); }
+      gridG.lineStyle(1, 0x222222); 
+      for(let i=0; i<width*2; i+=120) { gridG.moveTo(i, 0); gridG.lineTo(i, height); }
+      for(let j=0; j<height; j+=120) { gridG.moveTo(0, j); gridG.lineTo(width*2, j); }
       gridG.generateTexture('bg_grid', width, height);
-      this.bgLayerMid = this.add.tileSprite(width/2, height/2, width, height, 'bg_grid').setScrollFactor(0.5).setAlpha(0.3).setDepth(-2).setPipeline('Light2D');
+      
+      this.bgLayerMid = this.add.tileSprite(width/2, height/2, width, height, 'bg_grid').setScrollFactor(0.4).setAlpha(0.2).setDepth(-2);
   }
 
   private createUI(width: number, height: number) {
@@ -325,8 +311,8 @@ export default class PlayScene extends Phaser.Scene {
         const p = this.platforms.create(x, y, this.currentGroundKey).setScale(scaleX, 1).setPipeline('Light2D');
         p.body.updateFromGameObject(); p.setData('isFloor', isFloor);
         if (!isFloor) {
-            p.setData('floatSpeed', Phaser.Math.FloatBetween(1.0, 2.0));
-            p.setData('floatAmp', Phaser.Math.Between(10, 20));
+            p.setData('floatSpeed', Phaser.Math.FloatBetween(0.8, 1.5));
+            p.setData('floatAmp', Phaser.Math.Between(8, 15));
             p.setData('floatOffset', Phaser.Math.FloatBetween(0, Math.PI * 2));
         }
         this.platformRects.push(new Phaser.Geom.Rectangle(x - (200*scaleX)/2, y - 16, 200*scaleX, 32));
@@ -371,13 +357,13 @@ export default class PlayScene extends Phaser.Scene {
             index++;
         });
     }
-    if (this.bgLayerMid) this.bgLayerMid.tilePositionX = this.cameras.main.scrollX * 0.5;
+    if (this.bgLayerMid) this.bgLayerMid.tilePositionX = this.cameras.main.scrollX * 0.4;
 
     if (this.vignetteOverlay && this.healthModule) {
         const hp = this.healthModule.getCurrentHealth();
         if (hp <= 40) {
-            const pulse = 0.5 + Math.sin(time * 0.01) * 0.2;
-            this.vignetteOverlay.setTint(0xff0000).setAlpha(pulse);
+            const pulse = 0.4 + Math.sin(time * 0.008) * 0.15;
+            this.vignetteOverlay.setTint(0xbb0000).setAlpha(pulse);
         } else { this.vignetteOverlay.clearTint().setAlpha(1); }
     }
 
@@ -407,8 +393,10 @@ export default class PlayScene extends Phaser.Scene {
     if (anyPadInput) { this.updateGamepadIndicator(true); this.time.delayedCall(100, () => this.updateGamepadIndicator(false)); }
 
     if (pausePressed && !this.isGameOver && !this.isVictory) {
-      this.playSoundSafe('pause', { volume: 0.5 }); this.input.setDefaultCursor('default'); 
-      this.scene.pause(); this.scene.launch('PauseScene');
+      this.playSoundSafe('pause', { volume: 0.5 }); 
+      this.input.setDefaultCursor('none'); 
+      this.scene.pause(); 
+      this.scene.launch('PauseScene');
     }
 
     if (!this.isGameOver && !this.isVictory) {
@@ -428,7 +416,8 @@ export default class PlayScene extends Phaser.Scene {
   }
 
   private handleGameOver() {
-      this.isGameOver = true; this.input.setDefaultCursor('default');
+      this.isGameOver = true; 
+      this.input.setDefaultCursor('none');
       this.droneModule.stopAllSounds(); this.mechanismModule.stopTimer(); 
       if (this.soundAmbiance && this.soundAmbiance.stop) this.soundAmbiance.stop(); 
       this.playSoundSafe('death', { volume: 0.5 });
@@ -441,7 +430,8 @@ export default class PlayScene extends Phaser.Scene {
 
   private handleVictory() {
       if (this.isVictory || this.isGameOver) return;
-      this.isVictory = true; this.input.setDefaultCursor('default');
+      this.isVictory = true; 
+      this.input.setDefaultCursor('none');
       if (this.soundAmbiance && this.soundAmbiance.stop) this.soundAmbiance.stop(); 
       this.droneModule.stopAllSounds(); this.playSoundSafe('music_vortex', { volume: 0.8 });
       this.physics.pause();
@@ -470,7 +460,7 @@ export default class PlayScene extends Phaser.Scene {
       if (currentEmpState > 0) currentEmpState--;
       
       this.time.delayedCall(3000, () => {
-          this.cameras.main.fadeOut(1000, 0, 0, 0);
+          this.cameras.main.fadeOut(800, 0, 0, 0);
           this.cameras.main.once('camerafadeoutcomplete', () => {
               this.scene.start('WarpScene', { ...this.baseDifficultyData, level: this.currentLevel + 1, empCooldown: currentEmpState });
           });
@@ -531,12 +521,14 @@ export default class PlayScene extends Phaser.Scene {
       });
   }
 
-  private triggerEndScreenAction() { const btn = this.endScreenButtons[this.endScreenSelectionIndex]; if (btn) btn.emit('pointerdown'); }
+  private triggerEndScreenAction() { 
+      const btn = this.endScreenButtons[this.endScreenSelectionIndex]; 
+      if (btn && btn.getData('callback')) btn.getData('callback')(); 
+  }
 
   private createMenuButton(x: number, y: number, text: string, callback: () => void) {
-      const btn = this.add.text(x, y, text, DesignSystem.getButtonStyle(DesignSystem.COLORS.WHITE)).setOrigin(0.5).setInteractive({ useHandCursor: true });
-      btn.on('pointerover', () => { const idx = this.endScreenButtons.indexOf(btn); if (idx !== -1) { this.endScreenSelectionIndex = idx; this.highlightEndScreenButton(idx); } });
-      btn.on('pointerdown', () => { callback(); });
+      const btn = this.add.text(x, y, text, DesignSystem.getButtonStyle(DesignSystem.COLORS.WHITE)).setOrigin(0.5);
+      btn.setData('callback', callback);
       return btn;
   }
 }

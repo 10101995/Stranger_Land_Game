@@ -1,3 +1,4 @@
+
 import { Phaser } from '../../types';
 import { ASSETS } from '../constants/assets';
 
@@ -7,8 +8,12 @@ export default class MainMenuScene extends Phaser.Scene {
   }
 
   preload() {
-    this.load.image('bg_menu', ASSETS.ENVIRONMENT.BG_ENEMY_HUGE);
-    this.load.audio('click', ASSETS.AUDIO.CLICK);
+    if (!this.textures.exists('bg_menu')) {
+        this.load.image('bg_menu', ASSETS.ENVIRONMENT.BG_ENEMY_HUGE);
+    }
+    if (!this.cache.audio.exists('click')) {
+        this.load.audio('click', ASSETS.AUDIO.CLICK);
+    }
   }
 
   create() {
@@ -34,10 +39,7 @@ export default class MainMenuScene extends Phaser.Scene {
       letterSpacing: 2
     }).setOrigin(0.5);
 
-    // 2. CRÉATION DES BOUTONS DE DIFFICULTÉ
-    // Mise à jour des configurations selon le nouveau Game Design
-
-    // FACILE : 1 Drone lent, Vision normale, Pas d'embuscade, 3 boutons à trouver
+    // 2. BOUTONS
     this.createButton(width / 2, height * 0.5, 'EASY', 0x10b981, { 
       droneCount: 1, 
       droneSpeed: 100, 
@@ -46,21 +48,19 @@ export default class MainMenuScene extends Phaser.Scene {
       buttonCount: 3
     });
 
-    // NORMAL : 2 Drones rapides, Vision large, Pas d'embuscade, 4 boutons
     this.createButton(width / 2, height * 0.6, 'NORMAL', 0xfacc15, { 
       droneCount: 2, 
       droneSpeed: 160, 
-      detectionRange: 1.4, // Vision plus sensible
+      detectionRange: 1.4,
       ambushMode: false,
       buttonCount: 4
     });
 
-    // HARDCORE : 3 Drones très rapides, Vision très large, MODE EMBUSCADE, 5 boutons
     this.createButton(width / 2, height * 0.7, 'HARDCORE', 0xef4444, { 
       droneCount: 3, 
       droneSpeed: 220, 
       detectionRange: 1.6,
-      ambushMode: true, // Active l'IA vicieuse
+      ambushMode: true,
       buttonCount: 5
     });
   }
@@ -78,7 +78,6 @@ export default class MainMenuScene extends Phaser.Scene {
     
     container.add([hitArea, text]);
 
-    // Hover Effects
     hitArea.on('pointerover', () => {
       text.setColor('#' + color.toString(16));
       text.setScale(1.2);
@@ -89,18 +88,11 @@ export default class MainMenuScene extends Phaser.Scene {
       text.setScale(1);
     });
 
-    // Click & Transition
     hitArea.on('pointerdown', () => {
-      this.sound.play('click');
-      
-      // IMPORTANT : Réinitialiser le score global dans le registre au début d'une nouvelle partie
+      if (this.cache.audio.exists('click')) this.sound.play('click');
       this.registry.set('score', 0);
-
-      // Transition fluide vers le jeu
       this.cameras.main.fadeOut(500, 0, 0, 0);
-      
       this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
-        // Lance la scène de jeu en passant les variables de configuration
         this.scene.start('PlayScene', difficultyData);
       });
     });
