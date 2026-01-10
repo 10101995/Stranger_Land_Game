@@ -6,6 +6,7 @@ import { DesignSystem } from '../utils/DesignSystem';
 export default class PauseScene extends Phaser.Scene {
   private muteButtonText: any;
   private controlsContainer: any;
+  private volumeSlider: any;
   
   private menuButtons: any[] = [];
   private selectedButtonIndex: number = 0;
@@ -18,7 +19,6 @@ export default class PauseScene extends Phaser.Scene {
 
   preload() {
     // Les sons sont déjà chargés par PlayScene lors du lancement du jeu
-    // On ne fait rien ici pour éviter de bloquer le thread principal
   }
 
   private playSoundSafe(key: string, config?: any) {
@@ -30,7 +30,6 @@ export default class PauseScene extends Phaser.Scene {
   create() {
     const { width, height } = this.scale;
     
-    // SÉCURITÉ : On s'assure que le curseur est invisible
     this.input.setDefaultCursor('none');
 
     this.menuButtons = [];
@@ -41,8 +40,8 @@ export default class PauseScene extends Phaser.Scene {
     const title = this.add.text(width / 2, height * 0.15, 'PAUSE', DesignSystem.getTitleStyle(DesignSystem.COLORS.PRIMARY)).setOrigin(0.5);
     title.resetPipeline(); 
 
-    const startY = height * 0.4;
-    const gap = 70;
+    const startY = height * 0.35;
+    const gap = 65;
 
     const btnResume = this.createMenuButton(width / 2, startY, 'RESUME', () => this.resumeGame());
     this.menuButtons.push(btnResume);
@@ -50,11 +49,13 @@ export default class PauseScene extends Phaser.Scene {
     const btnControls = this.createMenuButton(width / 2, startY + gap, 'CONTROLS', () => this.toggleControls());
     this.menuButtons.push(btnControls);
     
+    this.createVolumeSlider(width / 2, startY + gap * 2);
+
     const initialMuteText = this.sound.mute ? 'SOUND: OFF' : 'SOUND: ON';
-    this.muteButtonText = this.createMenuButton(width / 2, startY + gap * 2, initialMuteText, () => this.toggleMuteFromMenu());
+    this.muteButtonText = this.createMenuButton(width / 2, startY + gap * 3, initialMuteText, () => this.toggleMuteFromMenu());
     this.menuButtons.push(this.muteButtonText);
 
-    const btnQuit = this.createMenuButton(width / 2, startY + gap * 3, 'QUIT', () => this.quitGame());
+    const btnQuit = this.createMenuButton(width / 2, startY + gap * 4, 'QUIT', () => this.quitGame());
     this.menuButtons.push(btnQuit);
 
     this.createControlsPanel(width, height);
@@ -72,6 +73,38 @@ export default class PauseScene extends Phaser.Scene {
           this.changeSelection(1);
       } else if (Phaser.Input.Keyboard.JustDown(this.enterKey) || Phaser.Input.Keyboard.JustDown(this.cursors.space)) {
           this.triggerSelection();
+      }
+
+      const selectedItem = this.menuButtons[this.selectedButtonIndex];
+      if (selectedItem && selectedItem.getData('type') === 'slider') {
+          let volumeChanged = false;
+          let currentVolume = this.registry.get('volume') ?? 0.5;
+          
+          let moveLeft = this.input.keyboard.checkDown(this.cursors.left, 100);
+          let moveRight = this.input.keyboard.checkDown(this.cursors.right, 100);
+
+          if (this.input.gamepad && this.input.gamepad.total > 0) {
+            const pad = this.input.gamepad.getPad(0);
+            if (pad && pad.isConnected()) {
+              if (pad.left || pad.axes[0].getValue() < -0.5) moveLeft = true;
+              if (pad.right || pad.axes[0].getValue() > 0.5) moveRight = true;
+            }
+          }
+
+          if (moveLeft) {
+              currentVolume = Math.max(0, currentVolume - 0.05);
+              volumeChanged = true;
+          } else if (moveRight) {
+              currentVolume = Math.min(1, currentVolume + 0.05);
+              volumeChanged = true;
+          }
+
+          if (volumeChanged) {
+              this.registry.set('volume', currentVolume);
+              this.game.events.emit('CHANGE_VOLUME', currentVolume);
+              selectedItem.getData('update')(currentVolume);
+              this.playSoundSafe('click', { volume: Math.max(0.05, currentVolume * 0.2), rate: 1 + currentVolume });
+          }
       }
       
       if (Phaser.Input.Keyboard.JustDown(this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC))) {
@@ -91,15 +124,33 @@ export default class PauseScene extends Phaser.Scene {
   }
   
   private highlightSelectedButton() {
-      this.menuButtons.forEach((btn, index) => {
-          if (index === this.selectedButtonIndex) {
-              btn.setScale(DesignSystem.ANIM.BTN_SCALE);
-              btn.setColor(DesignSystem.COLORS.PRIMARY);
-              btn.setBackgroundColor(DesignSystem.COLORS.BTN_HOVER);
-          } else {
-              btn.setScale(1);
-              btn.setColor(DesignSystem.COLORS.WHITE);
-              btn.setBackgroundColor(DesignSystem.COLORS.BTN_BG);
+      this.menuButtons.forEach((item, index) => {
+          const isSelected = index === this.selectedButtonIndex;
+
+          if (item.getData('type') === 'slider') {
+              const icon = item.getAt(0);
+              const bgBar = item.getAt(1);
+              if (isSelected) {
+                  icon.setTint(DesignSystem.COLORS.HEX.PRIMARY);
+                  bgBar.lineStyle(2, DesignSystem.COLORS.HEX.PRIMARY);
+                  item.setScale(DesignSystem.ANIM.BTN_SCALE);
+              } else {
+                  icon.clearTint();
+                  bgBar.lineStyle(2, 0x666666);
+                  item.setScale(1);
+              }
+              const currentVolume = this.registry.get('volume') ?? 0.5;
+              item.getData('update')(currentVolume); // Redraw
+          } else { // It's a button
+              if (isSelected) {
+                  item.setScale(DesignSystem.ANIM.BTN_SCALE);
+                  item.setColor(DesignSystem.COLORS.PRIMARY);
+                  item.setBackgroundColor(DesignSystem.COLORS.BTN_HOVER);
+              } else {
+                  item.setScale(1);
+                  item.setColor(DesignSystem.COLORS.WHITE);
+                  item.setBackgroundColor(DesignSystem.COLORS.BTN_BG);
+              }
           }
       });
   }
@@ -114,18 +165,55 @@ export default class PauseScene extends Phaser.Scene {
   private createMenuButton(x: number, y: number, text: string, callback: () => void) {
     const btn = this.add.text(x, y, text, DesignSystem.getButtonStyle(DesignSystem.COLORS.WHITE))
         .setOrigin(0.5);
-
     btn.resetPipeline();
     btn.setData('callback', callback);
     return btn;
+  }
+  
+  private createVolumeSlider(x: number, y: number) {
+    const container = this.add.container(x, y);
+
+    const barWidth = 200;
+    const barHeight = 16;
+    const barX = 0; // Relative center of the bar in the container
+    const iconX = barX - barWidth / 2 - 30; // Icon position
+    const textX = barX + barWidth / 2 + 30; // Percentage text position
+
+    const icon = this.add.image(iconX, 0, 'volume_icon').setOrigin(0.5, 0.5).setScale(0.07);
+    
+    const bgBar = this.add.graphics();
+    const fillBar = this.add.graphics();
+    const percentageText = this.add.text(textX, 0, '100%', { ...DesignSystem.TEXT_STYLES.CONTROL_TEXT, color: DesignSystem.COLORS.WHITE }).setOrigin(0.5);
+    
+    container.add([icon, bgBar, fillBar, percentageText]);
+    container.setData('type', 'slider');
+    container.setData('update', (volume: number) => {
+        bgBar.clear();
+        bgBar.fillStyle(0x111111);
+        bgBar.fillRoundedRect(barX - barWidth / 2, -barHeight / 2, barWidth, barHeight, 8);
+        bgBar.lineStyle(2, container.scale === 1 ? 0x666666 : DesignSystem.COLORS.HEX.PRIMARY);
+        bgBar.strokeRoundedRect(barX - barWidth / 2, -barHeight / 2, barWidth, barHeight, 8);
+
+        fillBar.clear();
+        fillBar.fillStyle(DesignSystem.COLORS.HEX.PRIMARY);
+        const currentWidth = barWidth * volume;
+        if (currentWidth > 0) {
+             fillBar.fillRoundedRect(barX - barWidth / 2, -barHeight / 2, currentWidth, barHeight, 8);
+        }
+        percentageText.setText(`${Math.round(volume * 100)}%`);
+    });
+
+    const initialVolume = this.registry.get('volume') ?? 0.5;
+    container.getData('update')(initialVolume);
+
+    this.volumeSlider = container;
+    this.menuButtons.push(this.volumeSlider);
   }
 
   resumeGame() {
     this.playSoundSafe('pause');
     const playScene = this.scene.get('PlayScene');
     if (playScene) {
-        // @ts-ignore
-        if (playScene.cameras.main.postFX) playScene.cameras.main.postFX.clear();
         playScene.input.setDefaultCursor('none');
     }
     this.scene.resume('PlayScene');

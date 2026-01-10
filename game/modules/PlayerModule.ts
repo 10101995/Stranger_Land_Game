@@ -1,4 +1,5 @@
 
+
 import { Phaser } from '../../types';
 
 export default class PlayerModule {
@@ -34,7 +35,7 @@ export default class PlayerModule {
         this.light = this.scene.lights.addLight(100, 300, 300, 0x00ffff, 2.0); 
 
         this.halo = this.scene.add.image(100, 300, 'soft_glow');
-        this.halo.setBlendMode(Phaser.BlendModes.ADD);
+        this.halo.setBlendMode(Phaser.BlendModes.SCREEN);
         this.halo.setAlpha(0.3); 
         this.halo.setScale(0.8); 
         this.halo.setDepth(9); 

@@ -1,28 +1,30 @@
+
+
+
+
+
 import { Phaser } from '../../types';
 import { ASSETS } from '../constants/assets';
 
 export default class DroneModule {
     private scene: any;
     public group: any; 
+    public laserProjectilesGroup: any;
     private settings: any;
-    private laserGraphics: any;
     
-    // Vecteurs temporaires
+    // Vecteurs temporaires pour les calculs de mouvement afin d'éviter les instanciations répétées
     private tempVec: any; 
     private tempSeek: any;
     private tempSep: any;
     private tempPush: any;
+    private scanP1: any;
+    private scanP2: any;
 
     private visionTriangle: any; 
     private sharedSmokeEmitter: any; 
     private impactEmitter: any; 
     
     private platformRects: any[] = [];
-    
-    private laserDuration: number = 0;
-    private readonly MAX_LASER_DURATION: number = 10;
-    private laserStart: any = null;
-    private laserEnd: any = null;
 
     private coneLength: number = 280;
     private coneAngleWidth: number = Math.PI / 4; 
@@ -30,23 +32,27 @@ export default class DroneModule {
     private readonly TEXTURE_BASE_HALF_WIDTH = 100;
 
     private frameCount: number = 0;
+    private scanLineGraphics: any;
     
-    // NOUVEAU : Flag irréversible pour tuer le module
     private isShutdown: boolean = false;
+    
+    // --- NOUVEAU SYSTÈME AUDIO CENTRALISÉ ---
+    private swarmAttackSound: any = null;
+    private isSwarmAttacking: boolean = false;
 
     constructor(scene: any, settings: any) {
         this.scene = scene;
         this.settings = settings;
-        this.isShutdown = false; // Reset state
+        this.isShutdown = false; 
         
         this.tempVec = new Phaser.Math.Vector2();
         this.tempSeek = new Phaser.Math.Vector2();
         this.tempSep = new Phaser.Math.Vector2();
         this.tempPush = new Phaser.Math.Vector2();
+        this.scanP1 = new Phaser.Math.Vector2();
+        this.scanP2 = new Phaser.Math.Vector2();
 
         this.visionTriangle = new Phaser.Geom.Triangle();
-        this.laserStart = new Phaser.Math.Vector2();
-        this.laserEnd = new Phaser.Math.Vector2();
     }
 
     public create(platformRects: any[] = []) {
@@ -54,17 +60,13 @@ export default class DroneModule {
         const { width } = this.scene.scale;
         this.platformRects = platformRects;
         this.group = this.scene.physics.add.group();
+        this.laserProjectilesGroup = this.scene.physics.add.group({ allowGravity: false });
         
-        if (!this.scene.textures.exists('vision_cone_tex')) {
-            const g = this.scene.make.graphics({ x: 0, y: 0, add: false });
-            g.fillStyle(0xffffff, 1);
-            g.fillTriangle(0, this.TEXTURE_BASE_HALF_WIDTH, this.TEXTURE_BASE_LENGTH, 0, this.TEXTURE_BASE_LENGTH, this.TEXTURE_BASE_HALF_WIDTH * 2);
-            g.generateTexture('vision_cone_tex', this.TEXTURE_BASE_LENGTH, this.TEXTURE_BASE_HALF_WIDTH * 2);
-            g.destroy();
+        if (this.scene.cache.audio.exists('drone_attack')) {
+            this.swarmAttackSound = this.scene.sound.add('drone_attack', { loop: true, volume: 0 });
         }
 
-        this.laserGraphics = this.scene.add.graphics().setDepth(20);
-        this.laserGraphics.setBlendMode(Phaser.BlendModes.NORMAL);
+        this.scanLineGraphics = this.scene.add.graphics().setDepth(15);
 
         this.sharedSmokeEmitter = this.scene.add.particles(0, 0, 'particle', {
             lifespan: 500, speed: { min: 20, max: 80 }, scale: { start: 1, end: 0 }, gravityY: -50, tint: [0xffffff, 0x555555, 0x00ffff], emitting: false 
@@ -72,8 +74,8 @@ export default class DroneModule {
         this.sharedSmokeEmitter.setDepth(14);
 
         this.impactEmitter = this.scene.add.particles(0, 0, 'particle', {
-            lifespan: 200, speed: { min: 50, max: 200 }, scale: { start: 1, end: 0 }, 
-            tint: [0xffff00, 0xffaa00], blendMode: 'ADD', emitting: false, gravityY: 200
+            lifespan: 300, speed: { min: 100, max: 300 }, scale: { start: 1.5, end: 0 }, 
+            tint: [0xffffff, 0x00ffff], blendMode: 'ADD', emitting: false, gravityY: 200
         });
         this.impactEmitter.setDepth(21);
 
@@ -99,16 +101,16 @@ export default class DroneModule {
         drone.setData('light', light);
 
         const glow = this.scene.add.image(x, y, 'soft_glow');
-        glow.setBlendMode(Phaser.BlendModes.ADD);
+        glow.setBlendMode(Phaser.BlendModes.SCREEN);
         glow.setAlpha(0.3); 
         glow.setScale(0.8); 
         glow.setDepth(16);
         glow.setTint(0xffff00);
         drone.setData('glow', glow);
 
-        const visionSprite = this.scene.add.image(x, y, 'vision_cone_tex');
+        const visionSprite = this.scene.add.image(x, y, 'vision_cone_gradient');
         visionSprite.setOrigin(0, 0.5); 
-        visionSprite.setBlendMode(Phaser.BlendModes.NORMAL);
+        visionSprite.setBlendMode(Phaser.BlendModes.SCREEN);
         visionSprite.setDepth(14);
         visionSprite.setVisible(false);
         drone.setData('visionSprite', visionSprite);
@@ -134,7 +136,6 @@ export default class DroneModule {
             stunTimer: 0,
             isLightOn: false,
             lightTimer: 0,
-            attackSound: null,
             frameOffset: index % 3 
         });
 
@@ -153,7 +154,6 @@ export default class DroneModule {
         
         const visionSprite = drone.getData('visionSprite');
         if(visionSprite) visionSprite.setVisible(false);
-        this.stopAttackSound(drone);
         drone.setTint(0x00ffff); 
         const angle = Phaser.Math.Angle.Between(sourceX, sourceY, drone.x, drone.y);
         const force = 400;
@@ -164,64 +164,77 @@ export default class DroneModule {
         this.sharedSmokeEmitter.explode(8, drone.x, drone.y);
     }
 
-    public update(time: number, delta: number, player: any, onDamage: (amount: number) => boolean, isGameOver: boolean) {
-        // --- SECURITY CHECK ---
-        // Si le flag isShutdown est levé OU si isGameOver est passé, on coupe tout.
+    public update(time: number, delta: number, player: any, isGameOver: boolean) {
         if (this.isShutdown || isGameOver) {
             if (!this.isShutdown) {
                 this.isShutdown = true;
-                this.stopAllSounds(); // Appel unique de nettoyage
+                this.stopAllSounds(); 
             }
             return;
         }
 
         this.frameCount++;
-        this.laserGraphics.clear();
+        this.scanLineGraphics.clear();
         
         let alertingDrone: any = null;
+        let anyDroneAttacking = false;
         
         const drones = this.group.getChildren();
-        const len = drones.length;
-
-        for (let i = 0; i < len; i++) {
-            const drone = drones[i];
+        for (const drone of drones) {
             if (drone.active) {
-                if (drone.getData('state') === 'ATTACK' || (drone.getData('state') === 'ALERT' && drone.getData('alertTimer') > 100)) {
+                const state = drone.getData('state');
+                if (state === 'ATTACK') anyDroneAttacking = true;
+                if (state === 'ATTACK' || (state === 'ALERT' && drone.getData('alertTimer') > 100)) {
                     if (!alertingDrone) alertingDrone = drone;
                 }
 
-                const stopProcessing = this.updateIndividualDrone(drone, time, delta, player, onDamage);
+                this.updateIndividualDrone(drone, time, delta, player);
                 
-                if (!stopProcessing) {
-                    const visionSprite = drone.getData('visionSprite');
-                    if (visionSprite) visionSprite.setPosition(drone.x, drone.y);
-                    const light = drone.getData('light');
-                    if (light) { light.x = drone.x; light.y = drone.y; }
-                    const glow = drone.getData('glow');
-                    if (glow) { glow.x = drone.x; glow.y = drone.y; }
-                }
+                const visionSprite = drone.getData('visionSprite');
+                if (visionSprite) visionSprite.setPosition(drone.x, drone.y);
+                const light = drone.getData('light');
+                if (light) { light.x = drone.x; light.y = drone.y; }
+                const glow = drone.getData('glow');
+                if (glow) { glow.x = drone.x; glow.y = drone.y; }
             }
         }
+        
+        this.updateSwarmSound(anyDroneAttacking);
 
         if (alertingDrone) this.notifySwarm(alertingDrone, player.x, player.y);
+    }
+    
+    private updateSwarmSound(isCurrentlyAttacking: boolean) {
+        if (!this.swarmAttackSound || this.isShutdown) return;
 
-        if (this.laserDuration > 0) { 
-            this.laserDuration--; 
-            this.renderLaser(); 
+        if (isCurrentlyAttacking && !this.isSwarmAttacking) {
+            this.isSwarmAttacking = true;
+            this.scene.tweens.killTweensOf(this.swarmAttackSound);
+            if (!this.swarmAttackSound.isPlaying) this.swarmAttackSound.play();
+            this.scene.tweens.add({ targets: this.swarmAttackSound, volume: 0.5, duration: 500, ease: 'Sine.easeIn' });
+        } 
+        else if (!isCurrentlyAttacking && this.isSwarmAttacking) {
+            this.isSwarmAttacking = false;
+            this.scene.tweens.killTweensOf(this.swarmAttackSound);
+            this.scene.tweens.add({
+                targets: this.swarmAttackSound, volume: 0, duration: 1500, ease: 'Sine.easeOut',
+                onComplete: () => {
+                    if (this.swarmAttackSound && !this.isSwarmAttacking) this.swarmAttackSound.stop();
+                }
+            });
         }
     }
 
     public stopAllSounds() {
         if (!this.group) return;
-        this.isShutdown = true; // Empêche tout redémarrage
+        this.isShutdown = true;
+        if (this.swarmAttackSound) {
+            this.scene.tweens.killTweensOf(this.swarmAttackSound);
+            this.swarmAttackSound.stop();
+        }
         this.group.children.iterate((drone: any) => {
-            // Force Stop & Destroy
-            this.stopAttackSound(drone, true);
-            
-            const light = drone.getData('light');
-            if(light) light.setVisible(false);
-            const glow = drone.getData('glow');
-            if(glow) glow.setVisible(false);
+            const light = drone.getData('light'); if(light) light.setVisible(false);
+            const glow = drone.getData('glow'); if(glow) glow.setVisible(false);
         });
     }
 
@@ -244,13 +257,11 @@ export default class DroneModule {
         });
     }
 
-    private updateIndividualDrone(drone: any, time: number, delta: number, player: any, onDamage: (amount: number) => boolean): boolean {
-        // Double check sécurité
-        if (this.isShutdown) return true;
+    private updateIndividualDrone(drone: any, time: number, delta: number, player: any) {
+        if (this.isShutdown) return;
 
         let state = drone.getData('state');
 
-        // --- STUNNED ---
         if (state === 'STUNNED') {
             let timer = drone.getData('stunTimer') + delta;
             drone.setData('stunTimer', timer);
@@ -273,12 +284,9 @@ export default class DroneModule {
             }
             const visionSprite = drone.getData('visionSprite');
             if (visionSprite) visionSprite.setVisible(false);
-            return false;
+            return;
         }
 
-        const mySpeed = drone.getData('currentSpeed'); 
-        
-        // --- BOOT ---
         if (state === 'BOOT') {
             let timer = drone.getData('startUpTimer') + delta;
             drone.setData('startUpTimer', timer);
@@ -287,10 +295,9 @@ export default class DroneModule {
                 drone.clearTint();
                 drone.setData('isLightOn', true);
             }
-            return false;
+            return;
         }
 
-        // --- AMBUSH LOGIC ---
         if (this.settings.ambushMode && drone.getData('id') === 0 && state === 'PATROL') {
             if (this.frameCount % 60 === 0 && Phaser.Math.Between(0, 100) > 95) {
                 drone.setCollideWorldBounds(false); 
@@ -322,7 +329,7 @@ export default class DroneModule {
              }
              const visionSprite = drone.getData('visionSprite');
              if(visionSprite) visionSprite.setVisible(false);
-             return false;
+             return;
         }
 
         if (state === 'AMBUSH_WARNING') {
@@ -353,14 +360,12 @@ export default class DroneModule {
                 }
                 drone.setData('isLightOn', true);
             }
-            return false;
+            return;
         }
 
-        // --- PATROL & COMBAT LOGIC ---
-        
         this.updateDroneVision(drone, time);
         let patrolTarget = drone.getData('patrolTarget');
-        if (!patrolTarget) return false;
+        if (!patrolTarget) return;
 
         let playerDetected = false;
         const frameOffset = drone.getData('frameOffset');
@@ -373,30 +378,12 @@ export default class DroneModule {
         }
 
         if (state === 'ATTACK') {
-            // SI on est shutdown, on coupe immédiatement ici
-            if (this.isShutdown) return true;
-
-            const atkSound = drone.getData('attackSound');
-            
-            // ROBUSTESSE AUDIO :
-            // Si le son n'existe pas, on le crée UNIQUEMENT si on n'est pas shutdown
-            if (!atkSound) {
-                if (this.scene.cache.audio.exists('drone_attack')) {
-                    const snd = this.scene.sound.add('drone_attack', { loop: true, volume: 0.5 });
-                    snd.play();
-                    drone.setData('attackSound', snd);
-                }
-            } else if (!atkSound.isPlaying) {
-                // Relance uniquement si on est sûr
-                try { atkSound.play(); } catch(e) {}
-            }
-
-            return this.handleAttackState(drone, delta, playerDetected, player, onDamage);
+            this.handleAttackState(drone, delta, playerDetected, player);
+            return;
         }
 
         if (playerDetected) {
             drone.setData('isScanning', false);
-
             if (state !== 'ALERT') {
                 drone.setData('state', 'ALERT');
                 drone.setData('alertTimer', 0);
@@ -425,14 +412,12 @@ export default class DroneModule {
                     drone.clearTint();
                 }
             } else {
-                this.stopAttackSound(drone);
-                this.handlePatrolState(drone, patrolTarget, time, delta, mySpeed);
+                this.handlePatrolState(drone, patrolTarget, time, delta);
             }
         }
-        return false;
     }
 
-    private handlePatrolState(drone: any, target: any, time: number, delta: number, speed: number) {
+    private handlePatrolState(drone: any, target: any, time: number, delta: number) {
         drone.setRotation(0);
         drone.y += Math.sin(time / 400) * 0.15;
 
@@ -440,10 +425,8 @@ export default class DroneModule {
         
         if (drone.getData('isScanning')) {
             drone.setVelocity(0, 0);
-            
             let scanT = drone.getData('scanTimer') + delta;
             drone.setData('scanTimer', scanT);
-            
             if (scanT > 2000) {
                 drone.setData('isScanning', false);
                 this.assignNewPatrolPoint(drone);
@@ -466,7 +449,7 @@ export default class DroneModule {
                 }
             }
 
-            this.scene.physics.moveToObject(drone, target, speed);
+            this.scene.physics.moveToObject(drone, target, drone.getData('currentSpeed'));
             
             if (drone.body.velocity.x > 10) {
                 drone.setFlipX(false);
@@ -507,9 +490,31 @@ export default class DroneModule {
 
         const colorHex = (state === 'ATTACK') ? 0xff0000 : (state === 'ALERT' ? 0xffa500 : 0xffffaa);
         const light = drone.getData('light');
-        if (light) { light.setVisible(true); light.setColor(colorHex); }
         const glow = drone.getData('glow');
-        if (glow) { glow.setVisible(true); glow.setTint(colorHex); }
+        
+        let sizeMultiplier = 0.6;
+        let intensityMultiplier = 1.0; 
+
+        if (state === 'ALERT') {
+            const alertProgress = Phaser.Math.Clamp(drone.getData('alertTimer') / 800, 0, 1);
+            sizeMultiplier = Phaser.Math.Linear(0.6, 1.4, alertProgress);
+            intensityMultiplier = Phaser.Math.Linear(1.0, 1.6, alertProgress);
+        } else if (state === 'ATTACK') {
+            sizeMultiplier = 1.4;
+            intensityMultiplier = 1.6;
+        }
+
+        if (light) { 
+            light.setVisible(true); 
+            light.setColor(colorHex); 
+            light.radius = 350 * sizeMultiplier;
+            light.intensity = 3.5 * intensityMultiplier;
+        }
+        if (glow) { 
+            glow.setVisible(true); 
+            glow.setTint(colorHex); 
+            glow.setScale(0.8 * sizeMultiplier);
+        }
 
         const visionSprite = drone.getData('visionSprite');
         if (!visionSprite) return;
@@ -522,34 +527,33 @@ export default class DroneModule {
         let scanOffset = 0;
 
         if (state === 'PATROL') {
-            if (isScanning) {
-                scanOffset = Math.sin(time * 0.002) * 0.5; 
-            } else {
-                scanOffset = (drone.flipX ? -0.2 : 0.2) + Math.sin(time * 0.005) * 0.05;
-            }
+            if (isScanning) scanOffset = Math.sin(time * 0.002) * 0.5; 
+            else scanOffset = (drone.flipX ? -0.2 : 0.2) + Math.sin(time * 0.005) * 0.05;
         }
         
         const currentAngle = baseAngle + scanOffset;
-        
         let detectionRange = this.settings.detectionRange; 
         let finalLength = this.coneLength * detectionRange;
         const breath = (this.frameCount % 2 === 0) ? Math.sin(time * 0.005) * 10 : 0;
-        const currentLength = (state === 'ATTACK') ? finalLength * 1.3 : finalLength + breath;
-        
+        const currentLength = (finalLength * sizeMultiplier) + breath;
         const currentWidthAngle = (state === 'ATTACK') ? this.coneAngleWidth * 0.6 : this.coneAngleWidth;
+        
         const scaleX = currentLength / this.TEXTURE_BASE_LENGTH;
         const targetHalfWidth = currentLength * Math.tan(currentWidthAngle / 2);
         const scaleY = targetHalfWidth / this.TEXTURE_BASE_HALF_WIDTH;
         
-        visionSprite.setScale(scaleX, scaleY);
-        visionSprite.setRotation(currentAngle);
+        visionSprite.setScale(scaleX, scaleY).setRotation(currentAngle);
         
-        let tint = 0xffffaa; let alpha = 0.15; 
-        if (state === 'ALERT') { tint = 0xffa500; alpha = 0.25; }
-        else if (state === 'ATTACK' || state === 'AMBUSH_WARNING') { tint = 0xff0000; alpha = 0.4; }
+        let tint = 0xffffff; let alpha = 0.8; 
+        if (state === 'PATROL') { tint = 0x9966ff; alpha = 0.6 + Math.sin(time * 0.01) * 0.1; }
+        else if (state === 'ALERT') { tint = 0xffa500; alpha = 0.8; }
+        else if (state === 'ATTACK' || state === 'AMBUSH_WARNING') { tint = 0xff0000; alpha = 1.0; }
         
-        visionSprite.setTint(tint);
-        visionSprite.setAlpha(alpha);
+        visionSprite.setTint(tint).setAlpha(alpha);
+        
+        if (visionSprite.visible) {
+            this.drawScanLines(drone, currentAngle, currentLength, currentWidthAngle, time, state);
+        }
         
         const ex = drone.x; const ey = drone.y;
         const angle1 = currentAngle - (currentWidthAngle / 2);
@@ -562,7 +566,30 @@ export default class DroneModule {
         );
     }
 
-    private handleAttackState(drone: any, delta: number, playerVisible: boolean, player: any, onDamage: (amt: number) => boolean): boolean {
+    private drawScanLines(drone: any, angle: number, length: number, widthAngle: number, time: number, state: string) {
+        const scanColor = (state === 'ATTACK') ? 0xffaaaa : 0x00ffff;
+        const scanAlpha = (state === 'PATROL') ? 0.2 : 0.4;
+        this.scanLineGraphics.lineStyle(0.5, scanColor, scanAlpha);
+        
+        const lineCount = 5;
+        const animSpeed = time * 0.05;
+
+        for (let i = 0; i < lineCount; i++) {
+            const progress = ((animSpeed + (i * 20)) % 100) / 100; // 0 to 1
+            const lineX = length * progress;
+            const halfWidthAtLine = lineX * Math.tan(widthAngle / 2);
+            
+            this.scanP1.setTo(lineX, -halfWidthAtLine).rotate(angle).add(drone);
+            this.scanP2.setTo(lineX, halfWidthAtLine).rotate(angle).add(drone);
+
+            this.scanLineGraphics.beginPath();
+            this.scanLineGraphics.moveTo(this.scanP1.x, this.scanP1.y);
+            this.scanLineGraphics.lineTo(this.scanP2.x, this.scanP2.y);
+            this.scanLineGraphics.strokePath();
+        }
+    }
+
+    private handleAttackState(drone: any, delta: number, playerVisible: boolean, player: any) {
         let attackT = drone.getData('attackTimer') + delta;
         drone.setData('attackTimer', attackT);
         
@@ -577,9 +604,7 @@ export default class DroneModule {
             const nextDelay = drone.getData('nextFireDelay') || 400;
             
             if (fireT > nextDelay) { 
-                const gameOver = this.fireBlasterBolt(drone, player, onDamage); 
-                if (gameOver) return true; 
-                
+                this.fireBlasterBolt(drone, player); 
                 drone.setData('fireTimer', 0);
                 drone.setData('nextFireDelay', Phaser.Math.Between(200, 800));
             } else { 
@@ -590,140 +615,118 @@ export default class DroneModule {
             drone.body.velocity.y *= 0.95; 
         }
         
-        if (attackT > 4000) { drone.setData('state', 'PATROL'); drone.clearTint(); this.stopAttackSound(drone, true); this.assignNewPatrolPoint(drone); }
-        return false;
+        if (attackT > 4000) { drone.setData('state', 'PATROL'); drone.clearTint(); this.assignNewPatrolPoint(drone); }
     }
-
+    
     private applySwarmMovement(drone: any, target: any, speed: number) {
-        const SEPARATION_DISTANCE = 80;
+        const IDEAL_ATTACK_DISTANCE = 150;
+        const IDEAL_ATTACK_DISTANCE_SQ = IDEAL_ATTACK_DISTANCE * IDEAL_ATTACK_DISTANCE;
+        const SEPARATION_DISTANCE = 100;
         const SEPARATION_DIST_SQ = SEPARATION_DISTANCE * SEPARATION_DISTANCE;
-        const SEPARATION_FORCE = 2.0;
+        const SEPARATION_FORCE = 2.5;
 
-        this.tempSeek.set(target.x - drone.x, (target.y - 30) - drone.y).normalize();
+        const targetPos = { x: target.x, y: target.y - 30 };
+        const distanceToTargetSq = Phaser.Math.Distance.Squared(drone.x, drone.y, targetPos.x, targetPos.y);
 
+        this.tempSeek.set(targetPos.x - drone.x, targetPos.y - drone.y);
+
+        if (distanceToTargetSq < IDEAL_ATTACK_DISTANCE_SQ) {
+            this.tempSeek.negate();
+        }
+        this.tempSeek.normalize();
+    
         this.tempSep.set(0, 0);
         let neighborsCount = 0;
-
         const drones = this.group.getChildren();
-        const len = drones.length;
         
-        for(let i=0; i<len; i++) {
-            const other = drones[i];
+        for(const other of drones) {
             if (other !== drone && other.active && other.getData('state') !== 'STUNNED') {
                 const distSq = Phaser.Math.Distance.Squared(drone.x, drone.y, other.x, other.y);
                 if (distSq > 0 && distSq < SEPARATION_DIST_SQ) {
-                    const dist = Math.sqrt(distSq); 
                     this.tempPush.set(drone.x - other.x, drone.y - other.y).normalize();
-                    this.tempPush.scale(1 / dist); 
+                    this.tempPush.scale(1 / Math.sqrt(distSq)); 
                     this.tempSep.add(this.tempPush);
                     neighborsCount++;
                 }
             }
         }
-
+    
         if (neighborsCount > 0) {
             this.tempSep.normalize().scale(SEPARATION_FORCE);
-            this.tempSeek.add(this.tempSep).normalize();
+            this.tempSeek.add(this.tempSep);
         }
-
+    
+        this.tempSeek.normalize();
         drone.setVelocity(this.tempSeek.x * speed, this.tempSeek.y * speed);
     }
 
-    private fireBlasterBolt(drone: any, player: any, onDamage: (amt: number) => boolean): boolean {
-        // ... (Logique identique pour la précision du tir)
-        const forwardOffset = 20; 
+    private fireBlasterBolt(drone: any, player: any) {
+        const forwardOffset = 25; 
         this.tempVec.set(drone.flipX ? -forwardOffset : forwardOffset, 0);
         this.tempVec.rotate(drone.rotation);
-        this.tempVec.add({ x: drone.x, y: drone.y });
         
-        const jitterX = Phaser.Math.Between(-35, 35); 
-        const jitterY = Phaser.Math.Between(-35, 35); 
+        const startX = drone.x + this.tempVec.x;
+        const startY = drone.y + this.tempVec.y;
+        
+        const jitterX = Phaser.Math.Between(-25, 25); 
+        const jitterY = Phaser.Math.Between(-25, 25); 
         const targetX = player.x + jitterX;
-        const targetY = (player.y - 30) + jitterY; 
+        const targetY = (player.y - 40) + jitterY; 
 
-        const startX = this.tempVec.x;
-        const startY = this.tempVec.y;
-        
         const angle = Phaser.Math.Angle.Between(startX, startY, targetX, targetY);
-        const maxRange = 1000;
-        const endX = startX + Math.cos(angle) * maxRange;
-        const endY = startY + Math.sin(angle) * maxRange;
 
-        const laserLine = new Phaser.Geom.Line(startX, startY, endX, endY);
-        const playerRect = player.body; 
+        const laser = this.laserProjectilesGroup.create(startX, startY, 'laser_bolt_tex');
+        if (!laser) return;
 
-        let hitPlayer = false;
-        let hitWorld = false;
-        let impactX = endX;
-        let impactY = endY;
+        laser.setRotation(angle);
+        laser.setScale(1.2, 0.4);
+        laser.setBlendMode(Phaser.BlendModes.ADD);
+        laser.setTint(0x00ffff);
+        laser.body.setSize(laser.width * 0.8, laser.height * 0.5);
 
-        if (Phaser.Geom.Intersects.LineToRectangle(laserLine, playerRect)) {
-            hitPlayer = true;
-            impactX = Phaser.Math.Clamp(targetX, player.body.x, player.body.right);
-            impactY = Phaser.Math.Clamp(targetY, player.body.y, player.body.bottom);
-        }
-
-        if (!hitPlayer) {
-            let closestDist = Infinity;
-            for (const rect of this.platformRects) {
-                const geomRect = new Phaser.Geom.Rectangle(rect.x, rect.y, rect.width, rect.height);
-                if (Phaser.Geom.Intersects.LineToRectangle(laserLine, geomRect)) {
-                    const dist = Phaser.Math.Distance.Between(startX, startY, rect.x + rect.width/2, rect.y + rect.height/2);
-                    if (dist < closestDist) {
-                        closestDist = dist;
-                        hitWorld = true;
-                        impactX = startX + Math.cos(angle) * (dist - 20); 
-                        impactY = startY + Math.sin(angle) * (dist - 20);
-                    }
-                }
+        const trail = this.scene.add.particles(0, 0, 'particle', {
+            speed: { min: -50, max: 50 },
+            scale: { start: 0.5, end: 0 },
+            alpha: { start: 0.8, end: 0 },
+            lifespan: 200,
+            blendMode: 'ADD',
+            tint: [0x00ffff, 0xff00ff],
+            follow: laser
+        });
+        trail.setDepth(19);
+        laser.setData('trail', trail);
+        
+        laser.on('destroy', () => {
+            const t = laser.getData('trail');
+            if (t) {
+                t.stop();
+                this.scene.time.delayedCall(300, () => t.destroy());
             }
-        }
+        });
 
-        if (!this.isShutdown) this.scene.sound.play('laser', { volume: 0.2 });
-
-        if (hitPlayer) {
-            if (this.laserStart) { 
-                this.laserStart.set(startX, startY); 
-                this.laserEnd.set(impactX, impactY); 
-                this.laserDuration = this.MAX_LASER_DURATION; 
-            }
-            this.impactEmitter.explode(10, impactX, impactY); 
-            return onDamage(5); 
-        } else {
-            if (this.laserStart) {
-                this.laserStart.set(startX, startY);
-                this.laserEnd.set(impactX, impactY); 
-                this.laserDuration = this.MAX_LASER_DURATION;
-            }
-            
-            if (hitWorld) {
-                this.impactEmitter.explode(5, impactX, impactY); 
-                if (this.scene.playSoundSafe) this.scene.playSoundSafe('short_circuit', { volume: 0.3, rate: 1.5 });
-            }
-            return false; 
-        }
+        this.scene.physics.velocityFromRotation(angle, this.settings.laserSpeed, laser.body.velocity);
+        this.playSoundSafe('laser', { volume: 0.2, rate: Phaser.Math.FloatBetween(0.9, 1.1) });
 
         const recoilDist = 12; 
         const recoilX = -Math.cos(angle) * recoilDist;
         const recoilY = -Math.sin(angle) * recoilDist;
         this.scene.tweens.add({ targets: drone, x: drone.x + recoilX, y: drone.y + recoilY, duration: 60, yoyo: true, ease: 'Quad.easeOut' });
-        
-        return false;
+
+        this.scene.time.delayedCall(3000, () => { if (laser.active) laser.destroy(); });
     }
 
-    private stopAttackSound(drone: any, forceStop: boolean = false) {
-        const sound = drone.getData('attackSound');
-        if (sound) {
-            // KILL TWEENS IMMEDIATEMENT
-            this.scene.tweens.killTweensOf(sound);
-            
-            // CLEANUP TOTAL
-            sound.stop();
-            // On détruit l'objet son pour éviter qu'il ne soit relancé par un tween orphelin
-            sound.destroy();
-            
-            drone.setData('attackSound', null);
-        }
+    public handleLaserImpact(laser: any) {
+        if (!laser.active) return;
+        this.impactEmitter.explode(10, laser.x, laser.y);
+        this.playSoundSafe('short_circuit', { volume: 0.3, rate: 1.5 });
+        laser.destroy();
+    }
+
+    public handlePlayerHit(laser: any, onDamage: (amount: number) => void) {
+        if (!laser.active) return;
+        this.impactEmitter.explode(25, laser.x, laser.y);
+        onDamage(5);
+        laser.destroy();
     }
 
     private playSoundSafe(key: string, config?: any) { 
@@ -799,24 +802,14 @@ export default class DroneModule {
         return seenByCone || seenByProx;
     }
 
-    private renderLaser() {
-        if (!this.laserStart || !this.laserEnd) return;
-        const start = this.laserStart; const end = this.laserEnd;
-        
-        const lifeRatio = this.laserDuration / this.MAX_LASER_DURATION;
-        const glowWidth = Phaser.Math.Between(15, 25) * lifeRatio; 
-        
-        this.laserGraphics.lineStyle(glowWidth, 0xff00ff, 0.4 * lifeRatio); 
-        this.laserGraphics.lineBetween(start.x, start.y, end.x, end.y);
-        
-        const coreWidth = Phaser.Math.Between(3, 5) * lifeRatio;
-        this.laserGraphics.lineStyle(coreWidth, 0xffffff, 1.0 * lifeRatio); 
-        this.laserGraphics.lineBetween(start.x, start.y, end.x, end.y);
-        
-        this.laserGraphics.fillStyle(0xffffff, 1 * lifeRatio); 
-        this.laserGraphics.fillCircle(start.x, start.y, Phaser.Math.Between(4, 8) * lifeRatio); 
-        
-        this.laserGraphics.fillStyle(0x00ffff, 0.9 * lifeRatio); 
-        this.laserGraphics.fillCircle(end.x, end.y, Phaser.Math.Between(8, 14) * lifeRatio);
+    public isPlayerUnderAttack(): boolean {
+        if (this.isShutdown) return false;
+        const drones = this.group.getChildren();
+        for (const drone of drones) {
+            if (drone.active && drone.getData('state') === 'ATTACK') {
+                return true;
+            }
+        }
+        return false;
     }
 }

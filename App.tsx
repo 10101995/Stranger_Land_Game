@@ -1,7 +1,13 @@
 
+
+
+
+
 import { ASSETS } from './game/constants/assets';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import PhaserGame from './components/PhaserGame';
+
+const MASTER_VOLUME = 0.4; // Dampens global volume to 40% of max
 
 // Configurations de difficulté
 const DIFFICULTIES = {
@@ -13,7 +19,7 @@ const DIFFICULTIES = {
     bgHover: 'hover:bg-emerald-500',
     shadow: 'shadow-[0_0_15px_rgba(16,185,129,0.3)]',
     shadowHover: 'hover:shadow-[0_0_30px_rgba(16,185,129,0.6)]',
-    config: { droneCount: 1, droneSpeed: 100, detectionRange: 1.0, ambushMode: false, buttonCount: 3, vortexDuration: 5000 }
+    config: { droneCount: 1, droneSpeed: 80, detectionRange: 1.0, ambushMode: false, buttonCount: 3, vortexDuration: 5000, laserSpeed: 250 }
   },
   NORMAL: { 
     label: 'NORMAL',
@@ -23,7 +29,7 @@ const DIFFICULTIES = {
     bgHover: 'hover:bg-yellow-400',
     shadow: 'shadow-[0_0_15px_rgba(250,204,21,0.3)]',
     shadowHover: 'hover:shadow-[0_0_30px_rgba(250,204,21,0.6)]',
-    config: { droneCount: 2, droneSpeed: 160, detectionRange: 1.4, ambushMode: false, buttonCount: 4, vortexDuration: 8000 }
+    config: { droneCount: 2, droneSpeed: 120, detectionRange: 1.4, ambushMode: false, buttonCount: 4, vortexDuration: 8000, laserSpeed: 400 }
   },
   HARDCORE: { 
     label: 'HARDCORE',
@@ -33,7 +39,7 @@ const DIFFICULTIES = {
     bgHover: 'hover:bg-red-500',
     shadow: 'shadow-[0_0_15px_rgba(239,68,68,0.3)]',
     shadowHover: 'hover:shadow-[0_0_30px_rgba(239,68,68,0.6)]',
-    config: { droneCount: 3, droneSpeed: 220, detectionRange: 1.6, ambushMode: true, buttonCount: 5, vortexDuration: 10000 }
+    config: { droneCount: 3, droneSpeed: 170, detectionRange: 1.6, ambushMode: true, buttonCount: 5, vortexDuration: 10000, laserSpeed: 550 }
   }
 };
 
@@ -46,6 +52,12 @@ const IconSpeakerWave = () => (
 const IconSpeakerXMark = () => (
   <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
     <path strokeLinecap="round" strokeLinejoin="round" d="M17.25 9.75 19.5 12m0 0 2.25 2.25M19.5 12l2.25-2.25M19.5 12l-2.25 2.25m-10.5-6 4.72-4.72a.75.75 0 0 1 1.28.53v15.88a.75.75 0 0 1-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.009 9.009 0 0 1 2.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75Z" />
+  </svg>
+);
+
+const IconVolume = () => (
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5 mr-2">
+    <path strokeLinecap="round" strokeLinejoin="round" d="M19.114 5.636a9 9 0 0 1 0 12.728M16.463 8.288a5.25 5.25 0 0 1 0 7.424M6.75 8.25l4.72-4.72a.75.75 0 0 1 1.28.53v15.88a.75.75 0 0 1-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.009 9.009 0 0 1 2.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75Z" />
   </svg>
 );
 
@@ -62,6 +74,14 @@ const App: React.FC = () => {
     }
     return false;
   });
+  
+  const [volume, setVolume] = useState(() => {
+    if (typeof window !== 'undefined') {
+        const savedVolume = localStorage.getItem('stranger_land_volume');
+        return savedVolume !== null ? parseFloat(savedVolume) : 0.5;
+    }
+    return 0.5;
+  });
 
   const introAudioRef = useRef<HTMLAudioElement | null>(null);
   const fadeIntervalRef = useRef<any>(null);
@@ -71,6 +91,12 @@ const App: React.FC = () => {
     setIsMuted(newState);
     localStorage.setItem('stranger_land_muted', String(newState));
   };
+  
+  const handleVolumeChange = useCallback((newVolume: number) => {
+    const clampedVolume = Math.max(0, Math.min(1, newVolume));
+    setVolume(clampedVolume);
+    localStorage.setItem('stranger_land_volume', String(clampedVolume));
+  }, []);
 
   useEffect(() => {
     if (introAudioRef.current) {
@@ -79,10 +105,16 @@ const App: React.FC = () => {
   }, [isMuted]);
 
   useEffect(() => {
+    if (introAudioRef.current) {
+        introAudioRef.current.volume = volume * 0.4 * MASTER_VOLUME;
+    }
+  }, [volume]);
+
+  useEffect(() => {
     if (!introAudioRef.current) {
       introAudioRef.current = new Audio(ASSETS.AUDIO.MUSIC_INTRO);
       introAudioRef.current.loop = true;
-      introAudioRef.current.volume = 0.4;
+      introAudioRef.current.volume = volume * 0.4 * MASTER_VOLUME;
       introAudioRef.current.muted = isMuted;
     }
 
@@ -93,7 +125,7 @@ const App: React.FC = () => {
 
     if (!gameStarted) {
       if (introAudioRef.current) {
-        introAudioRef.current.volume = 0.4;
+        introAudioRef.current.volume = volume * 0.4 * MASTER_VOLUME;
         const playPromise = introAudioRef.current.play();
         if (playPromise !== undefined) {
           playPromise.catch(() => {});
@@ -118,16 +150,16 @@ const App: React.FC = () => {
          clearInterval(fadeIntervalRef.current);
        }
     };
-  }, [gameStarted]);
+  }, [gameStarted, volume, isMuted]);
 
   const handleStartClick = useCallback(() => {
     if (introAudioRef.current && introAudioRef.current.paused) {
         introAudioRef.current.play().catch(() => {});
-        introAudioRef.current.volume = 0.4;
+        introAudioRef.current.volume = volume * 0.4 * MASTER_VOLUME;
     }
     setShowDifficultySelect(true);
     setSelectedIndex(0); 
-  }, []);
+  }, [volume]);
 
   const handleDifficultySelect = useCallback((difficulty: any) => {
     setSelectedDifficulty(difficulty.config);
@@ -163,12 +195,12 @@ const App: React.FC = () => {
       if (e.key === 'ArrowUp') {
           e.preventDefault();
           setSelectedIndex(prev => Math.max(0, prev - 1));
-          if (!isMuted) { const s = new Audio(ASSETS.AUDIO.CLICK); s.volume = 0.3; s.play().catch(()=>{}); }
+          if (!isMuted) { const s = new Audio(ASSETS.AUDIO.CLICK); s.volume = 0.3 * volume * MASTER_VOLUME; s.play().catch(()=>{}); }
       } else if (e.key === 'ArrowDown') {
           e.preventDefault();
           const max = 3; 
           setSelectedIndex(prev => Math.min(max, prev + 1));
-          if (!isMuted) { const s = new Audio(ASSETS.AUDIO.CLICK); s.volume = 0.3; s.play().catch(()=>{}); }
+          if (!isMuted) { const s = new Audio(ASSETS.AUDIO.CLICK); s.volume = 0.3 * volume * MASTER_VOLUME; s.play().catch(()=>{}); }
       } else if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           const diffs = Object.values(DIFFICULTIES);
@@ -185,7 +217,7 @@ const App: React.FC = () => {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [gameStarted, isLoading, showDifficultySelect, selectedIndex, handleStartClick, handleDifficultySelect, handleBackToTitle, isMuted]);
+  }, [gameStarted, isLoading, showDifficultySelect, selectedIndex, handleStartClick, handleDifficultySelect, handleBackToTitle, isMuted, volume]);
 
 
   return (
@@ -242,9 +274,36 @@ const App: React.FC = () => {
           40% { opacity: 0.6; filter: brightness(1); }
           100% { opacity: 0.6; transform: scale(1.05); }
         }
+        
+        .slider-thumb::-webkit-slider-thumb {
+            -webkit-appearance: none; appearance: none;
+            width: 16px; height: 16px;
+            background: #10b981; cursor: pointer;
+            border-radius: 50%; border: 2px solid #000;
+        }
+        .slider-thumb::-moz-range-thumb {
+            width: 16px; height: 16px;
+            background: #10b981; cursor: pointer;
+            border-radius: 50%; border: 2px solid #000;
+        }
+
       `}</style>
 
-      <div className={`absolute top-4 right-4 z-50 ${(gameStarted || isLoading) ? 'pointer-events-none' : ''}`}>
+      <div className={`absolute top-4 right-4 z-50 flex items-center space-x-4 ${(gameStarted || isLoading) ? 'pointer-events-none opacity-0' : ''}`}>
+        {!gameStarted && (
+            <div className="flex items-center p-2 rounded-full bg-black/50 border border-emerald-500/50 text-emerald-400 backdrop-blur-sm">
+                <IconVolume />
+                <input 
+                    type="range" 
+                    min="0" 
+                    max="1" 
+                    step="0.05" 
+                    value={volume}
+                    onChange={(e) => handleVolumeChange(parseFloat(e.target.value))}
+                    className="w-24 h-1 bg-emerald-900 rounded-lg appearance-none cursor-pointer slider-thumb"
+                />
+            </div>
+        )}
         <button 
           onClick={(e) => { e.stopPropagation(); toggleMute(); }}
           className="p-3 rounded-full bg-black/50 border border-emerald-500/50 text-emerald-400 backdrop-blur-sm hover:bg-emerald-500/20 transition-all"
@@ -274,9 +333,9 @@ const App: React.FC = () => {
                 isMuted={isMuted}
                 onToggleMute={toggleMute}
                 onLoaded={handlePhaserLoaded}
+                volume={volume}
+                onVolumeChange={handleVolumeChange}
              />
-             
-             {/* Note: L'overlay de chargement est maintenant géré uniquement par PreloadScene de Phaser */}
           </div>
         ) : (
           <div className="relative z-10 flex flex-col items-center justify-center space-y-12 p-8 animate-fade-in w-full max-w-4xl">

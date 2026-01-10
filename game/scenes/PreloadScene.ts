@@ -1,4 +1,5 @@
 
+
 import { Phaser } from '../../types';
 import { ASSETS } from '../constants/assets';
 import { DesignSystem } from '../utils/DesignSystem';
@@ -188,6 +189,13 @@ export default class PreloadScene extends Phaser.Scene {
              this.safeLoadImage(k.toLowerCase(), ASSETS.UI[k]);
         });
 
+        // --- UI Icons ---
+        if (!this.textures.exists('volume_icon')) {
+            const svgString = '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="white"><path stroke-linecap="round" stroke-linejoin="round" d="M19.114 5.636a9 9 0 0 1 0 12.728M16.463 8.288a5.25 5.25 0 0 1 0 7.424M6.75 8.25l4.72-4.72a.75.75 0 0 1 1.28.53v15.88a.75.75 0 0 1-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.009 9.009 0 0 1 2.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75Z" /></svg>';
+            const dataUri = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgString);
+            this.load.image('volume_icon', dataUri);
+        }
+
         // Audio
         const audioAssets = {
             jump: ASSETS.AUDIO.JUMP,
@@ -205,6 +213,7 @@ export default class PreloadScene extends Phaser.Scene {
             drone_patrol: ASSETS.AUDIO.DRONE_PATROL,
             drone_detect: ASSETS.AUDIO.DRONE_DETECT,
             drone_attack: ASSETS.AUDIO.DRONE_ATTACK,
+            // FIX: Corrected typo from MUSIC_Vortex to MUSIC_VORTEX
             music_vortex: ASSETS.AUDIO.MUSIC_VORTEX,
             button_ok: ASSETS.AUDIO.BUTTON_OK,
             vortex_open: ASSETS.AUDIO.VORTEX_OPEN,
@@ -216,6 +225,106 @@ export default class PreloadScene extends Phaser.Scene {
                 this.load.audio(key, path);
             }
         });
+
+        // --- 8. PROCEDURAL TEXTURES ---
+        // This ensures that all generated textures are ready before the game starts,
+        // preventing visual bugs like missing textures.
+
+        // Drone Vision Cone
+        if (!this.textures.exists('vision_cone_gradient')) {
+            const w = 200; // TEXTURE_BASE_LENGTH
+            const h = 200; // TEXTURE_BASE_HALF_WIDTH * 2
+            const canvas = this.textures.createCanvas('vision_cone_gradient', w, h);
+            if (canvas) {
+                const ctx = canvas.context;
+                const gradient = ctx.createLinearGradient(0, h / 2, w, h / 2);
+                gradient.addColorStop(0, 'rgba(0, 255, 255, 0.6)');
+                gradient.addColorStop(0.7, 'rgba(138, 43, 226, 0.2)');
+                gradient.addColorStop(1, 'rgba(138, 43, 226, 0.0)');
+
+                ctx.beginPath();
+                ctx.moveTo(0, h / 2);
+                ctx.lineTo(w, 0);
+                ctx.lineTo(w, h);
+                ctx.closePath();
+                
+                ctx.fillStyle = gradient;
+                ctx.fill();
+                
+                canvas.refresh();
+            }
+        }
+
+        // Drone Laser Bolt
+        if (!this.textures.exists('laser_bolt_tex')) {
+            const w = 50, h = 10;
+            const canvas = this.textures.createCanvas('laser_bolt_tex', w, h);
+            if (canvas) {
+                const ctx = canvas.context;
+                const grdGlow = ctx.createLinearGradient(0, 0, 0, h);
+                grdGlow.addColorStop(0, 'rgba(0, 255, 255, 0)');
+                grdGlow.addColorStop(0.5, 'rgba(0, 255, 255, 0.5)');
+                grdGlow.addColorStop(1, 'rgba(0, 255, 255, 0)');
+                ctx.fillStyle = grdGlow;
+                ctx.fillRect(0, 0, w, h);
+
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, h / 2 - 1, w, 2);
+
+                canvas.refresh();
+            }
+        }
+
+        // Background Grid
+        if (!this.textures.exists('bg_grid')) {
+            const gridG = this.make.graphics({ x: 0, y: 0, add: false });
+            gridG.lineStyle(1, 0x222222); 
+            const w = this.scale.width, h = this.scale.height;
+            for(let i=0; i < w*2; i+=120) { gridG.moveTo(i, 0); gridG.lineTo(i, h); }
+            for(let j=0; j < h; j+=120) { gridG.moveTo(0, j); gridG.lineTo(w*2, j); }
+            gridG.generateTexture('bg_grid', w, h);
+            gridG.destroy();
+        }
+
+        // Generic Particle
+        if (!this.textures.exists('particle')) {
+            const g = this.make.graphics({ x: 0, y: 0, add: false });
+            g.fillStyle(0xffffff); g.fillRect(0, 0, 4, 4);
+            g.generateTexture('particle', 4, 4);
+            g.destroy();
+        }
+
+        // Soft Glow for halos and lights
+        if (!this.textures.exists('soft_glow')) {
+            const size = 256; 
+            const canvas = this.textures.createCanvas('soft_glow', size, size);
+            if(canvas) {
+                const ctx = canvas.context;
+                const center = size / 2;
+                const grd = ctx.createRadialGradient(center, center, 0, center, center, center);
+                grd.addColorStop(0, 'rgba(255, 255, 255, 1)');
+                grd.addColorStop(1, 'rgba(255, 255, 255, 0)');
+                ctx.fillStyle = grd; ctx.fillRect(0, 0, size, size);
+                canvas.refresh();
+            }
+        }
+
+        // Mechanism Button
+        if (!this.textures.exists('mechanism_btn')) {
+            const g = this.make.graphics({ x: 0, y: 0, add: false });
+            g.fillStyle(0xffffff); g.fillRect(0, 0, 32, 10);
+            g.generateTexture('mechanism_btn', 32, 10);
+            g.destroy();
+        }
+
+        // Vortex texture
+        if (!this.textures.exists('vortex_tex')) {
+            const g = this.make.graphics({ x: 0, y: 0, add: false });
+            g.fillStyle(0xffffff); g.fillCircle(32, 32, 30);
+            g.lineStyle(4, 0x000000); g.strokeCircle(32, 32, 30);
+            g.generateTexture('vortex_tex', 64, 64);
+            g.destroy();
+        }
     }
 
     private safeLoadImage(key: string, path: string) {

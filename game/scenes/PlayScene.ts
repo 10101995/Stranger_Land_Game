@@ -1,4 +1,8 @@
 
+
+
+
+
 import { Phaser } from '../../types';
 import { ASSETS } from '../constants/assets';
 import { DesignSystem } from '../utils/DesignSystem';
@@ -67,7 +71,7 @@ export default class PlayScene extends Phaser.Scene {
   private soundDeath: any;
   private soundAmbiance: any;
 
-  private difficultySettings: any = { droneCount: 1, droneSpeed: 100, detectionRange: 1.0, ambushMode: false, buttonCount: 3, vortexDuration: 8000 };
+  private difficultySettings: any = { droneCount: 1, droneSpeed: 100, detectionRange: 1.0, ambushMode: false, buttonCount: 3, vortexDuration: 8000, laserSpeed: 300 };
   private baseDifficultyData: any = {};
   private currentGroundKey: string = 'ground_default';
 
@@ -98,10 +102,16 @@ export default class PlayScene extends Phaser.Scene {
     if (this.currentLevel > 1) {
         const baseDrones = this.difficultySettings.droneCount || 1;
         const baseSpeed = this.difficultySettings.droneSpeed || 100;
+        const baseLaserSpeed = this.difficultySettings.laserSpeed || 300;
+        
         const extraDrones = Math.floor((this.currentLevel - 1) / 2);
         this.difficultySettings.droneCount = Math.min(5, baseDrones + extraDrones); 
-        const speedMultiplier = 1 + (this.currentLevel * 0.05);
+        
+        const speedMultiplier = 1 + (this.currentLevel * 0.03);
         this.difficultySettings.droneSpeed = Math.min(350, baseSpeed * speedMultiplier);
+        
+        const laserSpeedMultiplier = 1 + (this.currentLevel * 0.05);
+        this.difficultySettings.laserSpeed = Math.min(800, baseLaserSpeed * laserSpeedMultiplier);
     }
     
     this.saveModule = new SaveModule();
@@ -134,43 +144,6 @@ export default class PlayScene extends Phaser.Scene {
             g.lineStyle(2, 0x9333ea, 0.8); g.strokeRect(0, 0, w, h);
         }
         g.generateTexture(this.currentGroundKey, w, h); g.destroy();
-    }
-
-    // Fallback textures (Vérification globale)
-    if (!this.textures.exists('mechanism_btn')) {
-        const graphics = this.make.graphics({ x: 0, y: 0, add: false });
-        graphics.clear(); graphics.fillStyle(0xffffff); graphics.fillRect(0, 0, 32, 10);
-        graphics.generateTexture('mechanism_btn', 32, 10);
-        graphics.destroy();
-    }
-    
-    if (!this.textures.exists('vortex_tex')) {
-        const graphics = this.make.graphics({ x: 0, y: 0, add: false });
-        graphics.clear(); graphics.fillStyle(0xffffff); graphics.fillCircle(32, 32, 30);
-        graphics.lineStyle(4, 0x000000); graphics.strokeCircle(32, 32, 30);
-        graphics.generateTexture('vortex_tex', 64, 64);
-        graphics.destroy();
-    }
-    
-    if (!this.textures.exists('particle')) {
-        const graphics = this.make.graphics({ x: 0, y: 0, add: false });
-        graphics.clear(); graphics.fillStyle(0xffffff); graphics.fillRect(0, 0, 4, 4);
-        graphics.generateTexture('particle', 4, 4);
-        graphics.destroy();
-    }
-    
-    if (!this.textures.exists('soft_glow')) {
-        const size = 256; 
-        const glowCanvas = this.textures.createCanvas('soft_glow', size, size);
-        if(glowCanvas) {
-            const ctx = glowCanvas.context;
-            const center = size / 2;
-            const grd = ctx.createRadialGradient(center, center, 0, center, center, center);
-            grd.addColorStop(0, 'rgba(255, 255, 255, 1)');
-            grd.addColorStop(1, 'rgba(255, 255, 255, 0)');
-            ctx.fillStyle = grd; ctx.fillRect(0, 0, size, size);
-            glowCanvas.refresh();
-        }
     }
 
     const { width, height } = this.scale;
@@ -222,6 +195,9 @@ export default class PlayScene extends Phaser.Scene {
     this.playerModule = new PlayerModule(this, this.floorY);
     this.playerModule.create();
     
+    // --- CAMERA SETUP ---
+    this.cameras.main.startFollow(this.playerModule.sprite, true, 0.1, 0.1);
+    
     this.healthModule = new HealthModule(this, 100);
     this.healthModule.create(this.uiContainer); 
     
@@ -240,6 +216,14 @@ export default class PlayScene extends Phaser.Scene {
     this.physics.add.overlap(this.playerModule.sprite, this.mechanismModule.buttonsGroup, (p, b) => this.mechanismModule.handleButtonActivation(b), undefined, this);
     this.physics.add.overlap(this.playerModule.sprite, this.mechanismModule.vortex, () => {
          if (this.mechanismModule.isVortexOpen()) { this.mechanismModule.stopTimer(); this.handleVictory(); }
+    }, undefined, this);
+    
+    this.physics.add.collider(this.droneModule.laserProjectilesGroup, this.platforms, (laser: any, platform: any) => {
+        this.droneModule.handleLaserImpact(laser);
+    }, undefined, this);
+
+    this.physics.add.overlap(this.playerModule.sprite, this.droneModule.laserProjectilesGroup, (player: any, laser: any) => {
+        this.droneModule.handlePlayerHit(laser, (dmg) => this.handleDamage(dmg));
     }, undefined, this);
 
     this.cameras.main.fadeIn(400, 0, 0, 0);
@@ -279,12 +263,6 @@ export default class PlayScene extends Phaser.Scene {
           x: { min: 0, max: width }, y: { min: 0, max: height }, quantity: 1, frequency: 150, lifespan: 10000, scale: { min: 0.5, max: 1.5 }, alpha: { min: 0.05, max: 0.15 }, tint: (this.currentLevel === 2) ? 0x00ffff : 0xffaa00, speedX: { min: -5, max: 5 }, speedY: { min: -5, max: 5 }
       });
       this.dustParticles.setScrollFactor(0.1).setDepth(-5);
-
-      const gridG = this.make.graphics({ x: 0, y: 0, add: false });
-      gridG.lineStyle(1, 0x222222); 
-      for(let i=0; i<width*2; i+=120) { gridG.moveTo(i, 0); gridG.lineTo(i, height); }
-      for(let j=0; j<height; j+=120) { gridG.moveTo(0, j); gridG.lineTo(width*2, j); }
-      gridG.generateTexture('bg_grid', width, height);
       
       this.bgLayerMid = this.add.tileSprite(width/2, height/2, width, height, 'bg_grid').setScrollFactor(0.4).setAlpha(0.2).setDepth(-2);
   }
@@ -337,6 +315,21 @@ export default class PlayScene extends Phaser.Scene {
           const icon = this.gamepadIndicator.getAt(1);
           icon.setColor(active ? DesignSystem.COLORS.PRIMARY : DesignSystem.COLORS.WHITE);
       }
+  }
+
+  private updateCameraZoom() {
+    if (!this.droneModule || this.isVictory || this.isGameOver) {
+        if (this.cameras.main.zoom !== 1.0) {
+            this.cameras.main.setZoom(Phaser.Math.Linear(this.cameras.main.zoom, 1.0, 0.05));
+        }
+        return;
+    }
+
+    const isUnderAttack = this.droneModule.isPlayerUnderAttack();
+    const targetZoom = isUnderAttack ? 1.15 : 1.0;
+
+    const newZoom = Phaser.Math.Linear(this.cameras.main.zoom, targetZoom, 0.05);
+    this.cameras.main.setZoom(newZoom);
   }
 
   update(time: number, delta: number) {
@@ -402,8 +395,9 @@ export default class PlayScene extends Phaser.Scene {
     if (!this.isGameOver && !this.isVictory) {
         this.playerModule.update(delta, this.isGameOver);
         this.mechanismModule.update(delta); 
-        this.droneModule.update(time, delta, this.playerModule.sprite, (dmg) => this.handleDamage(dmg), this.isGameOver);
+        this.droneModule.update(time, delta, this.playerModule.sprite, this.isGameOver);
         this.defenseModule.update(this.playerModule.sprite, this.droneModule, this.mechanismModule);
+        this.updateCameraZoom();
     }
   }
 
@@ -433,7 +427,8 @@ export default class PlayScene extends Phaser.Scene {
       this.isVictory = true; 
       this.input.setDefaultCursor('none');
       if (this.soundAmbiance && this.soundAmbiance.stop) this.soundAmbiance.stop(); 
-      this.droneModule.stopAllSounds(); this.playSoundSafe('music_vortex', { volume: 0.8 });
+      this.droneModule.stopAllSounds(); 
+      this.playSoundSafe('music_vortex', { volume: 0.8 });
       this.physics.pause();
       
       let levelGain = 0; const { width, height } = this.scale;
@@ -452,16 +447,30 @@ export default class PlayScene extends Phaser.Scene {
       }
 
       this.playerModule.triggerDisintegration(this.mechanismModule.vortex.x, this.mechanismModule.vortex.y, () => {
-              this.mechanismModule.triggerVortexCloseEffects();
-              this.tweens.add({ targets: this.mechanismModule.vortex, scale: 0, duration: 300, ease: 'Back.in' });
-      });
+          this.cameras.main.stopFollow();
+          
+          this.mechanismModule.triggerVortexCloseEffects();
+          this.tweens.add({ 
+              targets: this.mechanismModule.vortex, 
+              scale: 4, 
+              alpha: 0,
+              duration: 1800, 
+              ease: 'Cubic.easeIn' 
+          });
 
-      let currentEmpState = this.defenseModule.getCooldownStatus();
-      if (currentEmpState > 0) currentEmpState--;
-      
-      this.time.delayedCall(3000, () => {
-          this.cameras.main.fadeOut(800, 0, 0, 0);
-          this.cameras.main.once('camerafadeoutcomplete', () => {
+          const duration = 1800;
+          this.cameras.main.pan(this.mechanismModule.vortex.x, this.mechanismModule.vortex.y, duration, 'Quad.easeIn');
+          this.cameras.main.zoomTo(10, duration, 'Quad.easeIn');
+          this.cameras.main.rotateTo(Phaser.Math.DegToRad(360), false, duration, 'Quad.easeIn');
+
+          this.time.delayedCall(duration, () => {
+              let currentEmpState = this.defenseModule.getCooldownStatus();
+              if (currentEmpState > 0) currentEmpState--;
+              
+              this.cameras.main.setRotation(0);
+              this.cameras.main.setZoom(1);
+              this.cameras.main.centerOn(this.scale.width / 2, this.scale.height / 2);
+
               this.scene.start('WarpScene', { ...this.baseDifficultyData, level: this.currentLevel + 1, empCooldown: currentEmpState });
           });
       });

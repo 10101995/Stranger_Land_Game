@@ -1,4 +1,5 @@
 
+
 import React, { useEffect, useRef } from 'react';
 import { Phaser } from '../types';
 import gameConfig from '../game/main';
@@ -7,26 +8,32 @@ import PauseScene from '../game/scenes/PauseScene';
 import WarpScene from '../game/scenes/WarpScene';
 import PreloadScene from '../game/scenes/PreloadScene';
 
+const MASTER_VOLUME = 0.4; // Global volume dampener
+
 interface PhaserGameProps {
   onQuit: () => void;
   difficultyConfig: any;
   isMuted: boolean; 
   onToggleMute: () => void;
-  onLoaded?: () => void; // Nouveau callback pour signaler la fin du vrai chargement
+  onLoaded?: () => void;
+  volume: number;
+  onVolumeChange: (volume: number) => void;
 }
 
-const PhaserGame: React.FC<PhaserGameProps> = ({ onQuit, difficultyConfig, isMuted, onToggleMute, onLoaded }) => {
+const PhaserGame: React.FC<PhaserGameProps> = ({ onQuit, difficultyConfig, isMuted, onToggleMute, onLoaded, volume, onVolumeChange }) => {
   const gameRef = useRef<any>(null);
   
   const onQuitRef = useRef(onQuit);
   const onToggleMuteRef = useRef(onToggleMute);
   const onLoadedRef = useRef(onLoaded);
+  const onVolumeChangeRef = useRef(onVolumeChange);
 
   useEffect(() => {
     onQuitRef.current = onQuit;
     onToggleMuteRef.current = onToggleMute;
     onLoadedRef.current = onLoaded;
-  }, [onQuit, onToggleMute, onLoaded]);
+    onVolumeChangeRef.current = onVolumeChange;
+  }, [onQuit, onToggleMute, onLoaded, onVolumeChange]);
 
   useEffect(() => {
     if (gameRef.current && gameRef.current.sound) {
@@ -35,13 +42,20 @@ const PhaserGame: React.FC<PhaserGameProps> = ({ onQuit, difficultyConfig, isMut
   }, [isMuted]);
 
   useEffect(() => {
+    if (gameRef.current && gameRef.current.sound) {
+        gameRef.current.sound.volume = volume * MASTER_VOLUME;
+        gameRef.current.registry.set('volume', volume);
+    }
+  }, [volume]);
+
+  useEffect(() => {
     if (typeof window !== 'undefined' && window.Phaser && !gameRef.current) {
       
       const game = new window.Phaser.Game(gameConfig);
       gameRef.current = game;
 
-      // Stocker la difficulté initiale dans le registry pour y accéder depuis PreloadScene
       game.registry.set('initialDifficulty', difficultyConfig);
+      game.registry.set('volume', volume); 
 
       game.scene.add('PreloadScene', PreloadScene);
       game.scene.add('PlayScene', PlayScene);
@@ -49,8 +63,8 @@ const PhaserGame: React.FC<PhaserGameProps> = ({ onQuit, difficultyConfig, isMut
       game.scene.add('WarpScene', WarpScene);
 
       game.sound.mute = isMuted;
+      game.sound.volume = volume * MASTER_VOLUME;
 
-      // Commencer par la scène de chargement
       game.scene.start('PreloadScene');
       
       const quitHandler = () => {
@@ -66,10 +80,15 @@ const PhaserGame: React.FC<PhaserGameProps> = ({ onQuit, difficultyConfig, isMut
       const loadedHandler = () => {
           if (onLoadedRef.current) onLoadedRef.current();
       };
+      
+      const volumeHandler = (newVolume: number) => {
+          if (onVolumeChangeRef.current) onVolumeChangeRef.current(newVolume);
+      };
 
       game.events.on('QUIT_TO_MENU', quitHandler);
       game.events.on('TOGGLE_MUTE', muteHandler);
       game.events.on('PHASER_READY', loadedHandler);
+      game.events.on('CHANGE_VOLUME', volumeHandler);
     }
 
     return () => {
